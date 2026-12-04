@@ -1,6 +1,6 @@
 # Windowsショートカット
 
-Ver.1.1.0候補の円形ファームウェアで `SHORTCUT` タブを開くと、1ページに4列×3行のボタンが表示されます。テーマ、明るさ、ナイトモード、既存のタッチ校正がこの画面にも適用されます。
+Ver.1.1.0の円形ファームウェアで `SHORTCUT` タブを開くと、1ページに4列×3行のボタンが表示されます。テーマ、明るさ、ナイトモード、既存のタッチ校正がこの画面にも適用されます。
 
 ## 設定と起動
 
@@ -38,7 +38,30 @@ if (-not (Test-Path .\pc\shortcuts.local.json)) {
 
 実行対象は設定済みのIDで引きます。ESP32が送るのはID、要求ID、接続識別子、長押しの有無です。アプリ起動は設定済みの実行ファイルを引数配列で直接起動します。キー操作は対話型デスクトップ上のフォーカス先に届き、対象アプリとWindowsの権限に依存します。キー操作やロックの `OK` は、Windowsが入力やロック要求を受理したことを示します。Discordなどの実行結果は、対象アプリの画面で確認してください。 キーボードショートカットは左側の修飾キーとスキャンコードを使用し、キーを順に押してから解放します。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [LockWorkStation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-lockworkstation)
 
-### USBシリアル通信
+## Discordの設定
+
+[Discord専用ページの設定例](../pc/shortcuts.discord.example.json)をそのまま試す場合は、既存の監視を終了し、リポジトリ直下で実行します。
+
+```powershell
+.\pc\Start-Dashboard.ps1 --shortcuts .\pc\shortcuts.discord.example.json
+```
+
+既存のショートカットに追加する場合は、設定例の `pages` の先頭要素を、自分の設定の `pages` に新しい1ページとして追加します。ページ内のボタンIDは他のページと重複しないようにします。
+
+`Discord` ボタンは、設定例の `%LOCALAPPDATA%\Discord\Discord.exe` を起動します。異なる場所にインストールした場合は、スタートメニューのショートカットから実行ファイルを確認し、手元のJSONの `action.path` に指定します。`Vol -` と `Vol +` はWindowsのシステム音量を操作します。
+
+Discordデスクトップ版で、**ユーザー設定 → キー割り当て（キーバインド）**を開きます。アクションを1つずつ追加し、キーの記録欄で下の組み合わせを押します。登録後は設定画面を閉じます。 [Discordのカスタムキー設定](https://discord.com/blog/how-to-use-keyboard-shortcuts-on-discord-create-custom-keybinds) · [日本語のキーバインドヘルプ](https://support.discord.com/hc/ja/articles/217083547)
+
+| LCDのボタン | Discordの設定項目 | キー |
+| --- | --- | --- |
+| `Mic Mute` | ミュート切り替え | `Ctrl + Alt + Shift + F7` |
+| `Deafen` | スピーカーミュート切り替え | `Ctrl + Alt + Shift + F8` |
+| `Disconnect` | ボイスチャンネルから切断 | `Ctrl + Alt + Shift + F9` |
+| `Overlay` | オーバーレイ切り替え | `Ctrl + Alt + Shift + F10` |
+
+`Deafen` は受信音とマイクの両方をミュートします。オーバーレイは、Discordでゲームオーバーレイを有効にした状態で対応ゲーム内から確認します。 [ゲームオーバーレイの設定](https://support.discord.com/hc/ja/articles/217659737)
+
+## USBシリアル通信
 
 115200 bpsの改行区切りJSONです。CPU・RAMのフレームは従来どおり `{"cpu":25,"ram":40}` です。ESP32の `shortcut_hello` を受けてからPCが接続識別子を含む `shortcut_offer` を送ります。ページデータは、要求されたページのボタンと完了通知を分けて送信します。`shortcut_press` の要求IDは `shortcut_result` に含まれます。操作は1件ずつ実行し、結果待ちでテレメトリーの送信を止めません。重複ID、未設定ID、古い接続の要求を拒否し、結果が届かなかった操作を自動再送しません。
 
