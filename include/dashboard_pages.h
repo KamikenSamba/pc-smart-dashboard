@@ -22,8 +22,8 @@ void drawSampleAge(TFT_eSPI& tft, const Palette& colors, bool hasSample, uint32_
 void drawSettingsPage(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
                       bool canPlayIntro, bool saveError);
 void drawCalibrationPage(TFT_eSPI& tft, const Palette& colors, size_t corner, bool retry);
-void drawShortcuts(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
-                   const ShortcutDeck& deck, uint16_t dirty);
+void drawShortcutView(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
+                      const ShortcutDeck& deck, Screen screen, uint16_t dirty);
 void drawTouchHint(TFT_eSPI& tft, const Palette& colors);
 
 }  // namespace dashboard

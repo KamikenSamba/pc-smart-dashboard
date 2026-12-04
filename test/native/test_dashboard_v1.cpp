@@ -85,7 +85,7 @@ void testScreenFlow(bool failSave) {
   press({220, 142}, 1000);
   assert(hasText("TOUCH CALIBRATION"));
   for (auto point : dashboard::kCalibrationTargets) press(point);
-  assert(hasText("PC SMART DASHBOARD"));
+  assert(hasText("HOME"));
   assert(simulatedNvsWrites == 0);
   advance(1300);
   assert(simulatedNvsWrites == 1 && savedSettings().touch.valid());
@@ -96,7 +96,7 @@ void testScreenFlow(bool failSave) {
   Serial.queue("{\"cpu\":82,\"ram\":75}\n{\"cpu\":12,\"ram\":25}\n");
   advance(100);
   assert(hasText("82%") && hasText("75%") && hasText("12%") && hasText("25%"));
-  press({380, 229});
+  press({380, 204});
   assert(!hasText("82%") && hasText("12%"));
   drawCalls.clear();
   Serial.queue("{\"cpu\":101,\"ram\":90}\n");
@@ -128,9 +128,9 @@ void testScreenFlow(bool failSave) {
   assert(settings.theme == dashboard::Theme::Classic && settings.night && !settings.startup);
 
   press({360, 215});
-  assert(!hasText("PC SMART DASHBOARD"));  // A tap must not reset settings.
+  assert(!hasText("HOME"));  // A tap must not reset settings.
   press({360, 215}, 1000);
-  assert(hasText("PC SMART DASHBOARD"));
+  assert(hasText("HOME"));
   advance(1300);
   const auto reset = savedSettings();
   assert(simulatedNvsWrites == 3 && !reset.touch.valid() && reset.startup && reset.brightness == 100);

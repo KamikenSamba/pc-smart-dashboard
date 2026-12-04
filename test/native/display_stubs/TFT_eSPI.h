@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -66,7 +67,21 @@ class TFT_eSPI {
   void setTextColor(uint16_t color) { assert(color == TFT_WHITE); textColor_ = color; }
   void setTextColor(uint16_t color, uint16_t) { textColor_ = color; }
   void setTextDatum(int datum) { assert(datum == MC_DATUM || datum == ML_DATUM); }
-  void setTextSize(int scale) { assert(scale == 1 || scale == 2); }
+  void setTextSize(int scale) {
+    assert(scale >= 1 && scale <= 3);
+    textSize_ = scale;
+  }
+  int textWidth(const char* text, int font) const {
+    if (font == 1) return static_cast<int>(std::strlen(text)) * 6 * textSize_;
+    // TFT_eSPI Font 2 widths for the uppercase titles and link labels.
+    constexpr int uppercase[]{8, 8, 8, 8, 8, 8, 8, 8, 4, 8, 8, 7, 10,
+                               8, 8, 8, 8, 8, 8, 8, 8, 8, 10, 8, 8, 8};
+    int width = 0;
+    for (const char* c = text; *c; ++c) {
+      width += *c >= 'A' && *c <= 'Z' ? uppercase[*c - 'A'] : (*c == ' ' ? 6 : 10);
+    }
+    return width * textSize_;
+  }
   int width() const { return 480; }
   int height() const { return 320; }
   void startWrite() {}
@@ -100,7 +115,8 @@ class TFT_eSPI {
   }
   void drawString(const char* text, int x, int y, int font) {
     assert(font == 1 || font == 2);
-    drawCalls.push_back({DrawKind::Text, x, y, 0, 0, textColor_, text});
+    drawCalls.push_back({DrawKind::Text, x, y, textWidth(text, font), (font == 2 ? 16 : 8) * textSize_,
+                         textColor_, text});
   }
   void drawString(const String& text, int x, int y, int font) {
     drawString(text.c_str(), x, y, font);
@@ -108,6 +124,7 @@ class TFT_eSPI {
 
  private:
   uint16_t textColor_ = TFT_WHITE;
+  int textSize_ = 1;
 };
 
 class TFT_eSprite : public TFT_eSPI {

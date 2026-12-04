@@ -7,7 +7,7 @@
 | LCD配線 | MOSI 13、MISO 12、SCLK 14、CS 15、DC 2。バックライトはGPIO27を従来どおりHIGHに設定します。 |
 | タッチ設定 | `TOUCH_CS=33`、`SPI_TOUCH_FREQUENCY=2500000`。TFT_eSPIのXPT2046互換SPI抵抗膜式の生ADC読み取りを使います。実機のタッチIC型番とその応答は未確認です。[TFT_eSPIのタッチ処理](https://github.com/Bodmer/TFT_eSPI/blob/master/Extensions/Touch.cpp) |
 | USB | WindowsでCH340のUSBシリアル変換器を確認済みです。115200 bpsの改行区切りJSONを使用します。 |
-| メモリ | PSRAMの物理搭載は未確認です。既定の円形画面は153×131のRGB565 Spriteを1枚使い、確保に失敗した場合は直接部分描画へ切り替えます。 |
+| メモリ | PSRAMの物理搭載は未確認です。既定の円形画面は129×108のRGB565 Spriteを1枚使い、確保に失敗した場合は直接部分描画へ切り替えます。 |
 
 ## タッチ互換性の調べ方
 

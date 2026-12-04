@@ -18,11 +18,14 @@ namespace {
 
 constexpr int kBacklightPin = 27;
 constexpr int kRotation = 1;
-constexpr int kCenterY = 148;
-constexpr int kOuterRadius = 109;
-constexpr int kReadoutTop = 202;
-constexpr int kReadoutWidth = 86;
-constexpr int kReadoutHeight = 33;
+constexpr int kCenterY = 129;
+constexpr int kOuterRadius = 90;
+constexpr int kReadoutTop = 171;
+constexpr int kReadoutWidth = 80;
+constexpr int kReadoutHeight = 28;
+static_assert(kCenterY - kOuterRadius > 35);
+static_assert(kCenterY + kOuterRadius < dashboard::homeShortcutArea(0).y);
+static_assert(dashboard::homeShortcutArea(0).y + dashboard::homeShortcutArea(0).height < dashboard::kNavTop);
 constexpr uint16_t kBackground = TFT_BLACK;
 constexpr uint32_t kTouchPollMs = 22;
 constexpr uint32_t kCalibrationTimeoutMs = 25000;
@@ -55,8 +58,8 @@ gauge::FramePacer framePacer;
 gauge::StartupSweep startup;
 dashboard::Settings settings;
 dashboard::Palette colors;
-dashboard::Screen screen = dashboard::Screen::Meter;
-dashboard::Screen calibrationReturn = dashboard::Screen::Meter;
+dashboard::Screen screen = dashboard::Screen::Home;
+dashboard::Screen calibrationReturn = dashboard::Screen::Home;
 dashboard::TouchTracker touch;
 bool shortcutInputReady = false;
 dashboard::Readings readings;
@@ -89,20 +92,20 @@ void drawFace(const Meter& meter) {
   tft.drawCircle(x, kCenterY, kOuterRadius, colors.rim);
   tft.drawCircle(x, kCenterY, kOuterRadius - 3, colors.trim);
   constexpr int kRedStart = gauge::kArcStart + gauge::kArcSweep * gauge::kRedZone / 100;
-  tft.drawArc(x, kCenterY, 102, 100, gauge::kArcStart, kRedStart, meter.accent, colors.face);
-  tft.drawArc(x, kCenterY, 102, 100, kRedStart,
+  tft.drawArc(x, kCenterY, 85, 83, gauge::kArcStart, kRedStart, meter.accent, colors.face);
+  tft.drawArc(x, kCenterY, 85, 83, kRedStart,
               gauge::kArcStart + gauge::kArcSweep, colors.red, colors.face);
 
   for (int percent = 0; percent <= 100; percent += 2) {
     const bool major = percent % 20 == 0;
     const bool middle = percent % 10 == 0;
-    const auto outer = gauge::polarPoint(percent, 98);
-    const auto inner = gauge::polarPoint(percent, major ? 92 : (middle ? 94 : 96));
+    const auto outer = gauge::polarPoint(percent, 81);
+    const auto inner = gauge::polarPoint(percent, major ? 75 : (middle ? 77 : 79));
     const bool redZone = percent >= gauge::kRedZone;
     const uint16_t tick = redZone ? (major ? colors.red : colors.redMinor) : (major ? colors.white : colors.minor);
     tft.drawLine(x + inner.x, kCenterY + inner.y, x + outer.x, kCenterY + outer.y, tick);
     if (major) {
-      const auto labelPoint = gauge::polarPoint(percent, 86);
+      const auto labelPoint = gauge::polarPoint(percent, 69);
       char label[4];
       std::snprintf(label, sizeof(label), "%d", percent);
       // Transparent glyph background keeps the radial tick ends intact.
@@ -112,7 +115,7 @@ void drawFace(const Meter& meter) {
 
   tft.drawRect(x - kReadoutWidth / 2 - 1, kReadoutTop - 1,
                kReadoutWidth + 2, kReadoutHeight + 2, colors.trim);
-  centeredText(tft, meter.label, x, 245, meter.accent, colors.face, 2);
+  centeredText(tft, meter.label, x, 208, meter.accent, colors.face, 2);
 }
 
 template <typename Surface>
@@ -173,12 +176,12 @@ void drawValue(Meter& meter, int value) {
   if (spriteReady) {
     tile.fillRect(0, 0, kReadoutWidth, kReadoutHeight, kBackground);
     centeredText(tile, text, kReadoutWidth / 2, kReadoutHeight / 2,
-                 colors.white, kBackground, 2, 2);
+                 colors.white, kBackground, 1, 3);
     tile.pushSprite(x, kReadoutTop, 0, 0, kReadoutWidth, kReadoutHeight);
   } else {
     tft.fillRect(x, kReadoutTop, kReadoutWidth, kReadoutHeight, kBackground);
     centeredText(tft, text, meter.centerX, kReadoutTop + kReadoutHeight / 2,
-                 colors.white, kBackground, 2, 2);
+                 colors.white, kBackground, 1, 3);
   }
   meter.shownValue = value;
 }
@@ -226,9 +229,13 @@ void updateStatusPage(uint32_t now) {
   }
 }
 
+#ifdef DASHBOARD_DIAGNOSTICS
+void drawDiagnostics(uint32_t now);
+#endif
+
 void repaint(uint32_t now, bool sweeping) {
   tft.fillScreen(kBackground);
-  dashboard::drawHeader(tft, screen, colors, sweeping && screen == dashboard::Screen::Meter);
+  dashboard::drawHeader(tft, screen, colors, sweeping && screen == dashboard::Screen::Home);
   if (screen == dashboard::Screen::Calibrate) {
     dashboard::drawCalibrationPage(tft, colors, calibrationCorner, false);
     return;
@@ -236,21 +243,24 @@ void repaint(uint32_t now, bool sweeping) {
   dashboard::drawLink(tft, colors, shownStatus);
   dashboard::drawTabs(tft, colors, screen);
   switch (screen) {
-    case dashboard::Screen::Meter:
+    case dashboard::Screen::Home:
       drawMeterScreen(cpu);
       drawMeterScreen(ram);
-#ifndef DASHBOARD_DIAGNOSTICS
+      dashboard::drawShortcutView(tft, colors, settings, dashboard::shortcuts, screen, dashboard::kHomeAll);
+      dashboard::shortcuts.takeDirty(screen);
       if (!settings.touch.valid()) dashboard::drawTouchHint(tft, colors);
-#endif
       break;
     case dashboard::Screen::Status:
       dashboard::drawStatusPage(tft, colors);
       statusValuesDirty = ageDirty = true;
       updateStatusPage(now);
+#ifdef DASHBOARD_DIAGNOSTICS
+      drawDiagnostics(now);
+#endif
       break;
     case dashboard::Screen::Shortcut:
-      dashboard::drawShortcuts(tft, colors, settings, dashboard::shortcuts, dashboard::kShortcutAll);
-      dashboard::shortcuts.takeDirty();
+      dashboard::drawShortcutView(tft, colors, settings, dashboard::shortcuts, screen, dashboard::kShortcutAll);
+      dashboard::shortcuts.takeDirty(screen);
       break;
     case dashboard::Screen::Settings:
       dashboard::drawSettingsPage(tft, colors, settings, kStartupEnabled, saveError);
@@ -328,11 +338,11 @@ void applyAction(dashboard::Action action, uint32_t now) {
   using dashboard::Action;
   using dashboard::Screen;
   switch (action) {
-    case Action::Meter:
+    case Action::Home:
     case Action::Status:
     case Action::Shortcut:
     case Action::Settings: {
-      const Screen next = action == Action::Meter ? Screen::Meter :
+      const Screen next = action == Action::Home ? Screen::Home :
                           action == Action::Status ? Screen::Status :
                           action == Action::Shortcut ? Screen::Shortcut : Screen::Settings;
       if (screen != next) {
@@ -355,7 +365,7 @@ void applyAction(dashboard::Action action, uint32_t now) {
       break;
   }
   if (dashboard::changeSetting(settings, action)) {
-    if (action == Action::ResetSettings) screen = Screen::Meter;
+    if (action == Action::ResetSettings) screen = Screen::Home;
     colors = dashboard::makePalette(settings);
     cpu.accent = colors.cpu;
     ram.accent = colors.ram;
@@ -385,13 +395,19 @@ void pollTouch(uint32_t now) {
   if (screen == dashboard::Screen::Calibrate) {
     if (event.gesture == dashboard::Gesture::Hold) leaveCalibration(now);
     else captureCorner(event.raw, now);
-  } else if (screen == dashboard::Screen::Meter && event.gesture == dashboard::Gesture::Hold) {
+    return;
+  }
+  const auto position = settings.touch.map(event.raw);
+  constexpr auto row = dashboard::homeShortcutArea(0);
+  const bool inHomeRow = position.y >= row.y && position.y < row.y + row.height;
+  if (screen == dashboard::Screen::Home && !inHomeRow && event.gesture == dashboard::Gesture::Hold) {
     enterCalibration(now);
   } else if (settings.touch.valid()) {
-    const auto position = settings.touch.map(event.raw);
     const auto action = dashboard::hitTest(screen, position, event.gesture);
     if (action != dashboard::Action::None) applyAction(action, now);
-    else if (screen == dashboard::Screen::Shortcut) dashboard::shortcuts.touch(position, event.gesture, now);
+    else if (screen == dashboard::Screen::Home || screen == dashboard::Screen::Shortcut) {
+      dashboard::shortcuts.touch(screen, position, event.gesture, now);
+    }
   }
 }
 
@@ -399,14 +415,13 @@ void pollTouch(uint32_t now) {
 uint32_t lastDrawUs = 0;
 uint32_t peakDrawUs = 0;
 uint32_t drawnFrames = 0;
-uint32_t lastDiagnosticsMs = 0;
+uint32_t homeWindowAt = 0;
+uint32_t lastHomeFps = 0;
+uint32_t statusDiagnosticsAt = 0;
+bool measuringHome = false;
 
-void updateDiagnostics(uint32_t now) {
-  const uint32_t windowMs = now - lastDiagnosticsMs;
-  if (windowMs < 1000) {
-    return;
-  }
-  lastDiagnosticsMs = now;
+void drawDiagnostics(uint32_t now) {
+  statusDiagnosticsAt = now;
   char memory[77];
   char performance[77];
   constexpr uint32_t kHeapCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -414,14 +429,36 @@ void updateDiagnostics(uint32_t now) {
                 static_cast<unsigned long>(heap_caps_get_free_size(kHeapCaps)),
                 static_cast<unsigned long>(heap_caps_get_largest_free_block(kHeapCaps)),
                 static_cast<unsigned long>(ESP.getPsramSize()), spriteReady ? "SPRITE" : "DIRECT");
-  std::snprintf(performance, sizeof(performance), "DRAW %lu / %lu us LAST / MAX   %lu FPS",
+  std::snprintf(performance, sizeof(performance), "DRAW %lu / %lu us LAST / MAX   HOME %lu FPS",
                 static_cast<unsigned long>(lastDrawUs), static_cast<unsigned long>(peakDrawUs),
-                static_cast<unsigned long>(drawnFrames * 1000 / windowMs));
-  drawnFrames = 0;
-  if (screen == dashboard::Screen::Meter) {
-    tft.fillRect(0, 258, tft.width(), dashboard::kNavTop - 258, kBackground);
-    centeredText(tft, memory, tft.width() / 2, 262, colors.minor, kBackground, 1);
-    centeredText(tft, performance, tft.width() / 2, 271, colors.minor, kBackground, 1);
+                static_cast<unsigned long>(lastHomeFps));
+  tft.fillRect(0, 238, tft.width(), dashboard::kNavTop - 238, kBackground);
+  centeredText(tft, memory, tft.width() / 2, 247, colors.minor, kBackground, 1);
+  centeredText(tft, performance, tft.width() / 2, 263, colors.minor, kBackground, 1);
+}
+
+void updateDiagnostics(uint32_t now, uint32_t startedUs, bool drawn) {
+  if (screen == dashboard::Screen::Home) {
+    if (!measuringHome) {
+      measuringHome = true;
+      homeWindowAt = now;
+      drawnFrames = 0;
+    }
+    if (drawn) {
+      lastDrawUs = micros() - startedUs;
+      if (lastDrawUs > peakDrawUs) peakDrawUs = lastDrawUs;
+      ++drawnFrames;
+    }
+    if (now - homeWindowAt >= 1000) {
+      lastHomeFps = drawnFrames * 1000 / (now - homeWindowAt);
+      drawnFrames = 0;
+      homeWindowAt = now;
+    }
+  } else {
+    measuringHome = false;
+    if (screen == dashboard::Screen::Status && now - statusDiagnosticsAt >= 1000) {
+      drawDiagnostics(now);
+    }
   }
 }
 #endif
@@ -469,14 +506,15 @@ void updateLinkStatus(LinkStatus status) {
 
 void tick(uint32_t now) {
   auto& shortcuts = dashboard::shortcuts;
-  shortcuts.tick(screen == dashboard::Screen::Shortcut, shownStatus == LinkStatus::Connected, now);
-  const bool ready = shortcuts.online() && shortcuts.loaded();
-  if (screen == dashboard::Screen::Shortcut && ready != shortcutInputReady) touch = {};
+  shortcuts.tick(screen, shownStatus == LinkStatus::Connected, now);
+  const bool shortcutScreen = screen == dashboard::Screen::Home || screen == dashboard::Screen::Shortcut;
+  const bool ready = shortcutScreen && shortcuts.online() && shortcuts.loaded(screen);
+  if (shortcutScreen && ready != shortcutInputReady) touch = {};
   shortcutInputReady = ready;
   pollTouch(now);
-  if (screen == dashboard::Screen::Shortcut) {
-    const auto dirty = shortcuts.takeDirty();
-    if (dirty) dashboard::drawShortcuts(tft, colors, settings, shortcuts, dirty);
+  if (screen == dashboard::Screen::Home || screen == dashboard::Screen::Shortcut) {
+    const auto dirty = shortcuts.takeDirty(screen);
+    if (dirty) dashboard::drawShortcutView(tft, colors, settings, shortcuts, screen, dirty);
   }
   saveWhenQuiet(now);
   const uint32_t startedUs = micros();
@@ -489,7 +527,7 @@ void tick(uint32_t now) {
   const float ramPosition = sweeping ? sweepPosition : ram.motion.advance(now);
   bool cpuDrawn = false;
   bool ramDrawn = false;
-  if (screen == dashboard::Screen::Meter) {
+  if (screen == dashboard::Screen::Home) {
     cpuDrawn = updateMeter(cpu, cpuPosition);
     ramDrawn = updateMeter(ram, ramPosition);
   } else {
@@ -498,24 +536,15 @@ void tick(uint32_t now) {
     if (screen == dashboard::Screen::Status) updateStatusPage(now);
   }
 #ifdef DASHBOARD_DIAGNOSTICS
-  if (cpuDrawn || ramDrawn) {
-    lastDrawUs = micros() - startedUs;
-    if (lastDrawUs > peakDrawUs) {
-      peakDrawUs = lastDrawUs;
-    }
-    ++drawnFrames;
-  }
+  updateDiagnostics(now, startedUs, cpuDrawn || ramDrawn);
 #else
   (void)cpuDrawn;
   (void)ramDrawn;
 #endif
   if (sweeping && !startup.active()) {
     followTelemetry(now);
-    if (screen == dashboard::Screen::Meter) dashboard::drawHeader(tft, screen, colors, false);
+    if (screen == dashboard::Screen::Home) dashboard::drawHeader(tft, screen, colors, false);
   }
-#ifdef DASHBOARD_DIAGNOSTICS
-  updateDiagnostics(now);
-#endif
 }
 
 }  // namespace gauge_display

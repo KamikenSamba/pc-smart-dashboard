@@ -27,7 +27,7 @@ try {
 
     Invoke-NativeCase 'dashboard_model_tests' ($arduinoJson + @('src/dashboard_model.cpp', 'test/native/test_dashboard_model.cpp'))
     Invoke-NativeCase 'dashboard_v1_tests' ($firmware + @($stubs, 'test/native/test_dashboard_v1.cpp')) @('restore', 'failed-save')
-    Invoke-NativeCase 'shortcut_deck_tests' ($firmware + @($stubs, 'test/native/test_shortcut_deck.cpp'))
+    Invoke-NativeCase 'shortcut_deck_tests' ($firmware + @($stubs, 'test/native/test_shortcut_deck.cpp')) @('home')
     Invoke-NativeCase 'gauge_motion_tests' @('src/gauge_motion.cpp', 'test/native/test_gauge_motion.cpp')
     Invoke-NativeCase 'gauge_startup_tests' ($firmware + @($stubs, 'test/native/test_gauge_startup.cpp')) @('idle')
     Invoke-NativeCase 'gauge_display_tests' ($gauge + @($stubs, '-DDASHBOARD_DIAGNOSTICS', '-DDASHBOARD_DISABLE_STARTUP', 'test/native/test_gauge_display.cpp')) @('direct')
