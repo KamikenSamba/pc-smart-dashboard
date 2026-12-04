@@ -7,8 +7,9 @@
 | `esp32dev` | CPU・RAMの2連円形メーター。既定のビルド。 |
 | `esp32dev_bars` | 既存のバーメーター。 |
 | `esp32dev_diagnostics` | 円形メーターとLCDの診断表示。 |
+| `esp32dev_no_intro` | 起動演出を無効にした円形メーター。 |
 
-3構成でボード、ピン、LCDドライバ、SPI周波数、115200 bpsの改行区切りJSONを共用します。ポート一覧で対象機器を確認し、`COM3` は実機に合わせてください。ほかのシリアルアプリを閉じてから診断版を書き込みます。
+各構成でボード、ピン、LCDドライバ、SPI周波数、115200 bpsの改行区切りJSONを共用します。ポート一覧で対象機器を確認し、`COM3` は実機に合わせてください。ほかのシリアルアプリを閉じてから診断版を書き込みます。
 
 ```powershell
 python -m serial.tools.list_ports -v
@@ -50,6 +51,32 @@ with serial.Serial("COM3", 115200, write_timeout=1) as port:
 - `DRAW` はメーターの直近と起動後最大の描画時間（µs）で、診断行自体と通信状態の描画は計測外です。`FPS` は直近の計測窓で実際に更新したフレーム数を毎秒換算した値です。目標は約30fpsで、静止や同じ描画結果が続く場合は下がるのが正常です。交互送信中の値と33,333 µsのフレーム間隔を照合します。
 - `SPRITE` は153×131のRGB565 Sprite 1枚を共用する状態です。画素とライブラリの予備1画素で40,088 Bを確保します。確保に失敗すると `DIRECT` になり、針と数値を直接部分更新します。診断はLCDに表示し、USBシリアルへ書き出しません。
 
+### 起動演出の確認
+
+`esp32dev` または `esp32dev_diagnostics` を書き込み、送信側を起動せずにリセットします。`PC SMART DASHBOARD` が水色で表示され、CPU・RAMの針が0→100→0%と往復します。往復は約1.5秒です。正常受信がなければ針は0%で止まり、約5秒で `NO SIGNAL` になります。
+
+受信と引き継ぎは、次のコマンドでCOMポートを開いたまま、送信中に実機のRESETまたはENボタンで起動演出を再開して確認します。デジタル値は正常データから更新され、異常フレームでは直前の値を維持します。両針は0%へ戻った後、最後に受信した正常値の40%・65%へ約0.5秒で移ります。送信が止まると `NO SIGNAL`、次の正常受信で `CONNECTED` に戻ります。演出を無効にした構成では、最初の正常フレームから通常の補間で追従します。
+
+```powershell
+@'
+import time
+import serial
+
+with serial.Serial("COM3", 115200, write_timeout=1) as port:
+    time.sleep(2)
+    print("RESET the ESP32 now. Sending for 10 seconds.")
+    for step in range(40):
+        valid = step % 5 != 3
+        port.write(b'{"cpu":40,"ram":65}\n' if valid else b'{"cpu":101,"ram":30}\n')
+        time.sleep(0.25)
+    print("Paused: expect NO SIGNAL")
+    time.sleep(7)
+    port.write(b'{"cpu":22,"ram":47}\n')
+    print("Resumed: expect CONNECTED and 22% / 47%")
+    time.sleep(3)
+'@ | python -u -
+```
+
 ## 自動テスト
 
 リポジトリのルートで `pio run -e esp32dev` を実行し、ファームウェアとArduinoJsonの依存関係を準備します。ホスト用C++17コンパイラで同じ `TelemetryReceiver` をビルドします。以下はWindows x64のPowerShellでZigをPATHから使う例です。
@@ -82,12 +109,25 @@ zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
 if ($LASTEXITCODE -eq 0) { .\.pio\gauge_motion_tests.exe }
 
 zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
-    -DDASHBOARD_DIAGNOSTICS -Iinclude -Itest/native/display_stubs `
+    -DDASHBOARD_DIAGNOSTICS -DDASHBOARD_DISABLE_STARTUP -Iinclude -Itest/native/display_stubs `
     src/gauge_display.cpp src/gauge_motion.cpp test/native/test_gauge_display.cpp `
     -o .pio/gauge_display_tests.exe
 if ($LASTEXITCODE -eq 0) {
     .\.pio\gauge_display_tests.exe
     .\.pio\gauge_display_tests.exe direct
+}
+```
+
+受信ループを含む起動演出のテストは以下です。途中と引き継ぎの瞬間に正常フレームを送り、異常フレーム、最後の正常受信からのタイムアウト、復旧を確認します。`idle` は送信せずに起動するケースです。
+
+```powershell
+zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
+    -Iinclude -Itest/native/display_stubs -isystem .pio/libdeps/esp32dev/ArduinoJson/src `
+    src/main.cpp src/gauge_display.cpp src/gauge_motion.cpp src/telemetry_receiver.cpp `
+    test/native/test_gauge_startup.cpp -o .pio/gauge_startup_tests.exe
+if ($LASTEXITCODE -eq 0) {
+    .\.pio\gauge_startup_tests.exe
+    .\.pio\gauge_startup_tests.exe idle
 }
 ```
 

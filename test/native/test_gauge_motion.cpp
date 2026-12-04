@@ -65,11 +65,28 @@ void handlesCounterWrapAndDropsMissedFrames() {
   assert(frames.ready(gauge::kFrameIntervalUs - 100));
 }
 
+void completesTheStartupSweepAcrossMillisWrap() {
+  constexpr auto max = std::numeric_limits<uint32_t>::max();
+  gauge::StartupSweep sweep;
+  assert(!sweep.active());
+  sweep.start(max - 200);
+  assert(sweep.active());
+  assert(sweep.advance(max - 200) == 0);
+  assert(sweep.advance(174) == 50);
+  assert(sweep.advance(549) == 100);
+  assert(sweep.active());
+  assert(sweep.advance(924) == 50);
+  assert(sweep.advance(1299) == 0);
+  assert(!sweep.active());
+  assert(sweep.advance(2300) == 0);
+}
+
 }  // namespace
 
 int main() {
   checksSweepAndPatchBounds();
   reachesTargetsAndRetargetsWithoutJumping();
   handlesCounterWrapAndDropsMissedFrames();
-  std::puts("Gauge motion: 3 test groups passed");
+  completesTheStartupSweepAcrossMillisWrap();
+  std::puts("Gauge motion: 4 test groups passed");
 }
