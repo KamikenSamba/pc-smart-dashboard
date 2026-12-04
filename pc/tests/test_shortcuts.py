@@ -23,6 +23,29 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(pages[0][7].hold)
         self.assertEqual(pages[1][1].action.kind, "play_pause")
 
+    def test_home_references_and_page_names_are_optional_and_validated(self):
+        source = {"pages": [[{"id": "quiet", "label": "Quiet", "icon": "mute",
+                              "color": "#479AAD", "action": {"type": "mute"}}], []]}
+        with tempfile.TemporaryDirectory() as dir_:
+            path = Path(dir_) / "shortcuts.json"
+            path.write_text(json.dumps(source), encoding="utf-8")
+            self.assertEqual(shortcuts.read_shortcuts(path).home, ())
+            self.assertEqual(shortcuts.read_shortcuts(path).page_names, (None, None))
+            layout = dict(source, home=["quiet", None, "quiet"], page_names=["GENERAL", "RESEARCH"])
+            path.write_text(json.dumps(layout), encoding="utf-8")
+            config = shortcuts.read_shortcuts(path)
+            self.assertEqual(config.home, ("quiet", None, "quiet"))
+            self.assertEqual(config.page_names, ("GENERAL", "RESEARCH"))
+            self.assertEqual(config.pages, shortcuts.read_pages(path))
+            for change in (
+                {"home": ["missing"]}, {"home": [{}]}, {"home": ["quiet"] * 5},
+                {"page_names": ["GENERAL"]}, {"page_names": ["A" * 17, None]},
+                {"page_names": ["  ", None]}, {"page_names": [None, "???"]},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    path.write_text(json.dumps(dict(layout, **change)), encoding="utf-8")
+                    shortcuts.read_shortcuts(path)
+
     def test_invalid_actions_and_paths(self):
         for value in (
             {"type": "shell", "text": "hello"},
@@ -68,7 +91,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(monitor.main([
                 "--port", "COM3", "--shortcuts", "pc/shortcuts.example.json",
             ]), 0)
-            self.assertEqual(len(run.call_args.args[1]), 2)
+            self.assertEqual(len(run.call_args.args[1].pages), 2)
 
 
 class WindowsActionTests(unittest.TestCase):
@@ -256,7 +279,7 @@ class LinkTests(unittest.TestCase):
         self.worker = Mock()
         self.future = Future()
         self.worker.submit.return_value = self.future
-        self.pages = ((OPEN, None, LOCK), ())
+        self.pages = shortcuts.ShortcutConfig(((OPEN, None, LOCK), ()))
         self.session = link.ShortcutSession(self.pages, self.worker, LOG)
         self.session.accept({"type": "shortcut_hello"})
 
@@ -277,6 +300,34 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(lock["slot"], 2)
         self.assertTrue(lock["hold"])
         self.assertEqual(end["mask"], 5)
+
+    def test_home_uses_same_button_definitions_without_opening_a_regular_page(self):
+        config = shortcuts.ShortcutConfig(self.pages.pages, ("browser", None, "lock"), ("GENERAL", "MEDIA"))
+        self.session = link.ShortcutSession(config, self.worker, LOG)
+        self.session.accept({"type": "shortcut_hello"})
+        self.assertTrue(self.pop()["home"])
+        self.session.accept({"type": "shortcut_page", "session": self.session.token, "page": shortcuts.HOME_PAGE})
+        first, lock, end = [self.pop() for _ in range(3)]
+        self.assertEqual((first["page"], first["slot"], first["id"]), (shortcuts.HOME_PAGE, 0, "browser"))
+        self.assertEqual((lock["slot"], lock["id"], lock["hold"]), (2, "lock", True))
+        self.assertEqual(end["mask"], 5)
+        packet = self.packet()
+        self.session.accept(packet)
+        self.future.set_result(None)
+        self.assertEqual(self.pop()["status"], "ok")
+
+        self.session.accept({"type": "shortcut_page", "session": self.session.token, "page": 0})
+        self.assertEqual(self.pop()["id"], first["id"])
+        self.pop()
+        self.assertEqual(self.pop()["name"], "GENERAL")
+        self.session.accept(packet)
+        self.assertEqual(self.pop()["status"], "duplicate")
+        self.worker.submit.assert_called_once_with(OPEN.action)
+
+    def test_legacy_json_does_not_offer_or_send_a_home_layout(self):
+        self.assertNotIn("home", self.pop())
+        self.session.accept({"type": "shortcut_page", "session": self.session.token, "page": shortcuts.HOME_PAGE})
+        self.assertIsNone(self.session.next_packet(0))
 
     def test_press_validates_whitelist_schema_and_hold(self):
         self.session.accept(self.packet(id="unknown"))

@@ -125,7 +125,7 @@ Palette makePalette(const Settings& settings) {
 }
 
 void drawHeader(TFT_eSPI& tft, Screen screen, const Palette& colors, bool sweeping) {
-  const char* title = "PC SMART DASHBOARD";
+  const char* title = sweeping ? "PC SMART DASHBOARD" : "HOME";
   if (screen == Screen::Status) title = "STATUS";
   if (screen == Screen::Shortcut) title = "SHORTCUT";
   if (screen == Screen::Settings) title = "SETTINGS";
@@ -144,7 +144,7 @@ void drawLink(TFT_eSPI& tft, const Palette& colors, LinkStatus status) {
 }
 
 void drawTabs(TFT_eSPI& tft, const Palette& colors, Screen screen) {
-  const char* labels[]{"METER", "STATUS", "SHORTCUT", "SETTINGS"};
+  const char* labels[]{"HOME", "STATUS", "SHORTCUT", "SETTINGS"};
   for (size_t i = 0; i < kTabs.size(); ++i) {
     button(tft, colors, kTabs[i], labels[i], nullptr,
            i == static_cast<size_t>(screen) ? colors.cpu : colors.trim);
@@ -156,23 +156,23 @@ void drawStatusPage(TFT_eSPI& tft, const Palette& colors) {
   const char* labels[]{"CPU", "RAM"};
   for (int i = 0; i < 2; ++i) {
     const int left = 12 + 234 * i;
-    tft.fillRect(left, 50, 222, 140, colors.face);
-    tft.drawRect(left, 50, 222, 140, colors.trim);
+    tft.fillRect(left, 50, 222, 124, colors.face);
+    tft.drawRect(left, 50, 222, 124, colors.trim);
     text(tft, labels[i], left + 111, 68, accents[i], 1, 2, MC_DATUM, colors.face);
-    text(tft, "PEAK", left + 39, 154, colors.minor, 1, 2, MC_DATUM, colors.face);
+    text(tft, "PEAK", left + 39, 148, colors.minor, 1, 2, MC_DATUM, colors.face);
   }
-  text(tft, "LAST VALID SAMPLE", 15, 214, colors.minor, 1, 2, ML_DATUM);
+  text(tft, "LAST VALID SAMPLE", 15, 185, colors.minor, 1, 2, ML_DATUM);
   char version[24];
   std::snprintf(version, sizeof(version), "FIRMWARE %s", kFirmwareVersion);
-  text(tft, version, 15, 256, colors.minor, 1, 2, ML_DATUM);
+  text(tft, version, 15, 222, colors.minor, 1, 2, ML_DATUM);
   button(tft, colors, kResetPeaks, "RESET PEAKS", nullptr, colors.rim);
 }
 
 void drawStatusValues(TFT_eSPI& tft, const Palette& colors, const Readings& readings) {
   percent(tft, colors, 123, 107, readings.latest.cpu, readings.hasSample, colors.cpu, 2);
   percent(tft, colors, 357, 107, readings.latest.ram, readings.hasSample, colors.ram, 2);
-  percent(tft, colors, 153, 154, readings.peak.cpu, readings.hasSample, colors.white, 1);
-  percent(tft, colors, 387, 154, readings.peak.ram, readings.hasSample, colors.white, 1);
+  percent(tft, colors, 153, 148, readings.peak.cpu, readings.hasSample, colors.white, 1);
+  percent(tft, colors, 387, 148, readings.peak.ram, readings.hasSample, colors.white, 1);
 }
 
 void drawSampleAge(TFT_eSPI& tft, const Palette& colors, bool hasSample, uint32_t seconds) {
@@ -180,8 +180,8 @@ void drawSampleAge(TFT_eSPI& tft, const Palette& colors, bool hasSample, uint32_
   if (hasSample) {
     std::snprintf(value, sizeof(value), "%lu s", static_cast<unsigned long>(seconds));
   }
-  tft.fillRect(15, 225, 232, 22, TFT_BLACK);
-  text(tft, value, 15, 236, colors.white, 1, 2, ML_DATUM);
+  tft.fillRect(15, 193, 232, 22, TFT_BLACK);
+  text(tft, value, 15, 204, colors.white, 1, 2, ML_DATUM);
 }
 
 void drawSettingsPage(TFT_eSPI& tft, const Palette& colors, const Settings& s,
@@ -215,17 +215,20 @@ void drawCalibrationPage(TFT_eSPI& tft, const Palette& colors, size_t corner, bo
   tft.drawLine(point.x, point.y - 20, point.x, point.y + 20, colors.white);
 }
 
-void drawShortcuts(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
-                   const ShortcutDeck& deck, uint16_t dirty) {
+void drawShortcutView(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
+                      const ShortcutDeck& deck, Screen screen, uint16_t dirty) {
   constexpr const char* statuses[]{"", "RUNNING", "OK", "FAILED", "HOLD TO RUN", "BUSY", "NO REPLY"};
-  const bool ready = deck.online() && deck.loaded();
-  const auto feedback = deck.feedback();
-  for (size_t slot = 0; slot < kShortcutSlots; ++slot) {
+  const bool home = screen == Screen::Home;
+  const bool ready = deck.online() && deck.loaded(screen);
+  const auto feedback = deck.feedback(screen);
+  const auto count = home ? kHomeSlots : kShortcutSlots;
+  for (size_t slot = 0; slot < count; ++slot) {
     if (!(dirty & (1u << slot))) continue;
-    const auto bounds = shortcutArea(slot);
-    const auto& shortcut = deck.button(slot);
-    const bool enabled = ready && shortcut.id[0];
-    const bool active = enabled && static_cast<int>(slot) == deck.activeSlot();
+    const auto bounds = home ? homeShortcutArea(slot) : shortcutArea(slot);
+    const auto& shortcut = deck.button(screen, slot);
+    const bool available = ready && shortcut.id[0];
+    const bool enabled = available && (!home || settings.touch.valid());
+    const bool active = enabled && static_cast<int>(slot) == deck.activeSlot(screen);
     const auto color = shortcut.color;
     const uint16_t accent = enabled
         ? rgb((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, displayBrightness(settings))
@@ -235,31 +238,41 @@ void drawShortcuts(TFT_eSPI& tft, const Palette& colors, const Settings& setting
     tft.fillRect(bounds.x, bounds.y, bounds.width, bounds.height, face);
     tft.drawRect(bounds.x, bounds.y, bounds.width, bounds.height, border);
     const int center = bounds.x + bounds.width / 2;
-    if (enabled) drawShortcutIcon(tft, shortcut.icon, center, bounds.y + 19, accent);
-    const char* label = enabled ? shortcut.label : "-";
+    if (available) drawShortcutIcon(tft, shortcut.icon, center, bounds.y + (home ? 13 : 19), accent);
+    const char* label = available ? shortcut.label : "-";
+    if (home && active && feedback != ShortcutFeedback::None) {
+      label = statuses[static_cast<size_t>(feedback)];
+    }
     const int font = std::strlen(label) > 10 ? 1 : 2;
-    text(tft, label, center, bounds.y + 41, enabled ? colors.white : colors.minor,
+    text(tft, label, center, bounds.y + (home ? 34 : 41), enabled ? colors.white : colors.minor,
          1, font, MC_DATUM, face);
   }
-  if (!(dirty & kShortcutFooter)) return;
+  if (home || !(dirty & kShortcutFooter)) return;
   tft.fillRect(8, 231, 464, 39, TFT_BLACK);
   button(tft, colors, kPreviousPage, "<", nullptr, deck.online() && deck.page() > 0 ? colors.cpu : colors.trim);
   button(tft, colors, kNextPage, ">", nullptr,
          deck.online() && deck.page() + 1 < deck.pages() ? colors.cpu : colors.trim);
   char footer[40];
+  const char* status = statuses[static_cast<size_t>(feedback)];
   if (!deck.online()) {
     std::snprintf(footer, sizeof(footer), "SHORTCUTS OFFLINE");
   } else if (!deck.loaded()) {
     std::snprintf(footer, sizeof(footer), "LOADING PAGE");
+  } else if (*deck.pageName()) {
+    std::snprintf(footer, sizeof(footer), "%u / %u  %s", unsigned(deck.page() + 1),
+                  unsigned(deck.pages()), deck.pageName());
+    text(tft, footer, 240, *status ? 242 : 249, colors.white);
+    if (*status) text(tft, status, 240, 260, colors.minor, 1, 1);
+    return;
   } else {
     std::snprintf(footer, sizeof(footer), "%u / %u  %s", unsigned(deck.page() + 1),
-                  unsigned(deck.pages()), statuses[static_cast<size_t>(feedback)]);
+                  unsigned(deck.pages()), status);
   }
   text(tft, footer, 240, 249, ready ? colors.white : colors.minor);
 }
 
 void drawTouchHint(TFT_eSPI& tft, const Palette& colors) {
-  text(tft, "HOLD SCREEN TO CALIBRATE TOUCH", 240, 267, colors.minor, 1, 1);
+  text(tft, "HOLD SCREEN TO CALIBRATE TOUCH", 240, 220, colors.minor, 1, 1);
 }
 
 }  // namespace dashboard

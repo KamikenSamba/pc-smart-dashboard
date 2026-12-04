@@ -133,7 +133,7 @@ Action hitTest(Screen screen, Position point, Gesture gesture) {
   if (gesture != Gesture::Tap || screen == Screen::Calibrate) {
     return Action::None;
   }
-  constexpr Action tabActions[]{Action::Meter, Action::Status, Action::Shortcut, Action::Settings};
+  constexpr Action tabActions[]{Action::Home, Action::Status, Action::Shortcut, Action::Settings};
   for (size_t i = 0; i < kTabs.size(); ++i) {
     if (kTabs[i].contains(point)) {
       return tabActions[i];

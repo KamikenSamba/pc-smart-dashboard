@@ -56,7 +56,7 @@ void exerciseLiveSerial(uint16_t titleColor) {
   step(1500, "{\"cpu\":26,\"ram\":58}\n");
   assert(needlesAt(0) == 2 && !containsText("0%"));
   assert(containsText("26%") && containsText("58%"));
-  const auto title = findText("PC SMART DASHBOARD");
+  const auto title = findText("HOME");
   assert(title != drawCalls.end() && title->color != titleColor);
 
   step(1750, "{\"cpu\":80,\"ram\":\"50\"}\n");

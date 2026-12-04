@@ -77,9 +77,98 @@ void saveCalibration() {
   simulatedNvsLength = sizeof(record);
 }
 
+void testHome() {
+  using dashboard::Screen;
+  saveCalibration();
+  setup();
+  advance(100);
+  assert(hasText("HOME") && Serial.output.empty());
+
+  Serial.queue("{\"cpu\":20,\"ram\":30}\n");
+  advance(100);
+  assert(takeOutput()["type"] == "shortcut_hello");
+  inject("shortcut_offer", ",\"pages\":2,\"home\":true");
+  advance(100);
+  assert(takeOutput()["page"] == dashboard::kHomePage);
+  inject("shortcut_slot", ",\"page\":8,\"slot\":0,\"id\":\"volume\",\"label\":\"Volume Up\","
+                         "\"icon\":3,\"color\":349245,\"hold\":false");
+  inject("shortcut_end", ",\"page\":8,\"mask\":3");
+  advance(75);
+  press({60, 246});
+  assert(!dashboard::shortcuts.loaded(Screen::Home) && Serial.output.empty());
+
+  inject("shortcut_end", ",\"page\":8,\"mask\":1");
+  advance(150);
+  assert(dashboard::shortcuts.loaded(Screen::Home) && hasText("Volume Up"));
+  drawCalls.clear();
+  press({60, 246});
+  assert(hasText("RUNNING"));
+  const auto first = takeOutput();
+  assert(first["type"] == "shortcut_press" && first["id"] == "volume");
+  assert(std::none_of(drawCalls.begin(), drawCalls.end(), [](const DrawCall& call) {
+    return call.kind == DrawKind::Screen || call.kind == DrawKind::Arc;
+  }));
+
+  press({300, 300});
+  assert(takeOutput()["page"] == 0);
+  inject("shortcut_slot", ",\"page\":0,\"slot\":0,\"id\":\"volume\",\"label\":\"Volume Up\","
+                         "\"icon\":3,\"color\":349245,\"hold\":false");
+  inject("shortcut_end", ",\"page\":0,\"mask\":1,\"name\":\"GENERAL\"");
+  advance(150);
+  assert(hasText("1 / 2  GENERAL"));
+  press({60, 70});
+  assert(Serial.output.empty());  // The HOME request is still pending.
+
+  char result[80];
+  std::snprintf(result, sizeof(result), ",\"request\":\"%s\",\"status\":\"ok\"", first["request"].as<const char*>());
+  inject("shortcut_result", result);
+  advance(100);
+  drawCalls.clear();
+  press({65, 300});
+  assert(hasText("HOME") && hasText("OK"));
+  assert(Serial.output.empty());  // The previously loaded layout is retained.
+
+  inject("shortcut_offer", ",\"pages\":2,\"home\":true", replacement);
+  advance(100);
+  const auto reload = takeOutput();
+  assert(reload["session"] == replacement && reload["page"] == dashboard::kHomePage);
+  inject("shortcut_end", ",\"page\":8,\"mask\":0");
+  inject("shortcut_result", result);
+  advance(100);
+  press({60, 246});
+  assert(!dashboard::shortcuts.loaded(Screen::Home) && Serial.output.empty());
+
+  inject("shortcut_slot", ",\"page\":8,\"slot\":0,\"id\":\"lock\",\"label\":\"Lock\","
+                         "\"icon\":8,\"color\":349245,\"hold\":true", replacement);
+  inject("shortcut_end", ",\"page\":8,\"mask\":1", replacement);
+  Serial.queue("{\"cpu\":20,\"ram\":30}\n");
+  advance(150);
+  press({60, 246});
+  assert(hasText("HOLD TO RUN") && Serial.output.empty());
+  drawCalls.clear();
+  press({60, 246}, 1050);
+  const auto lock = takeOutput();
+  assert(lock["id"] == "lock" && lock["hold"].as<bool>() && !hasText("TOUCH CALIBRATION"));
+
+  // The shortcut lease expires even while the legacy CPU/RAM stream continues.
+  for (int i = 0; i < 4; ++i) {
+    Serial.queue("{\"cpu\":20,\"ram\":30}\n");
+    advance(925);
+  }
+  assert(!dashboard::shortcuts.online() && !dashboard::shortcuts.loaded(Screen::Home));
+  Serial.output.clear();  // The next HOME hello is allowed, but no request may replay.
+  press({60, 246});
+  assert(Serial.output.find("shortcut_press") == std::string::npos);
+  std::puts("HOME shortcuts: prefetch, partial layout, named page, shared busy/result, hold and stale session passed");
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string_view(argv[1]) == "home") {
+    testHome();
+    return 0;
+  }
   saveCalibration();
   setup();
   advance(100);
@@ -160,7 +249,7 @@ int main() {
   advance(100);
   assert(hasText("1 / 2  ") && !hasText("DATA ERROR"));
   press({65, 300});
-  assert(hasText("PC SMART DASHBOARD") && Serial.output.empty());
+  assert(hasText("HOME") && Serial.output.empty());
   drawCalls.clear();
   inject("shortcut_offer", ",\"pages\":2", replacement);
   advance(100);

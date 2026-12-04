@@ -24,7 +24,7 @@ Point polarPoint(float percent, int radius) {
 }
 
 Needle needleAt(float percent) {
-  constexpr int kLength = 69;
+  constexpr int kLength = 58;
   constexpr int kTail = 8;
   constexpr int kHalfWidth = 4;
   const float a = angle(percent);

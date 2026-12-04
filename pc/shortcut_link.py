@@ -10,9 +10,9 @@ import time
 import serial
 
 if __package__:
-    from .shortcuts import ID, MEDIA_KEYS, execute_action, parse_json
+    from .shortcuts import HOME_PAGE, ID, MEDIA_KEYS, execute_action, parse_json
 else:
-    from shortcuts import ID, MEDIA_KEYS, execute_action, parse_json
+    from shortcuts import HOME_PAGE, ID, MEDIA_KEYS, execute_action, parse_json
 
 POLL_SECONDS = 0.015
 OFFER_SECONDS = 1
@@ -74,9 +74,10 @@ class ActionWorker:
 
 
 class ShortcutSession:
-    def __init__(self, pages, worker, logger):
-        self.pages = pages
-        self.buttons = {button.id: button for page in pages for button in page if button is not None}
+    def __init__(self, config, worker, logger):
+        self.config = config
+        self.buttons = {button.id: button for page in config.pages for button in page if button is not None}
+        self.home = tuple(self.buttons[id_] if id_ is not None else None for id_ in config.home)
         self.worker = worker
         self.logger = logger
         self.pending = None
@@ -105,22 +106,26 @@ class ShortcutSession:
         kind = frame.get("type")
         if kind == "shortcut_page" and frame.keys() == {"type", "session", "page"}:
             page = frame["page"]
-            if type(page) is int and 0 <= page < len(self.pages):
-                self.prepare_page(page)
+            if type(page) is int and 0 <= page < len(self.config.pages):
+                name = self.config.page_names[page] if self.config.page_names else None
+                self.prepare_page(page, self.config.pages[page], name)
+            elif type(page) is int and page == HOME_PAGE and self.home:
+                self.prepare_page(page, self.home)
         elif kind == "shortcut_press" and frame.keys() == {"type", "session", "request", "id", "hold"}:
             self.press(frame)
 
-    def prepare_page(self, page):
+    def prepare_page(self, page, buttons, name=None):
         self.page_output.clear()
         mask = 0
-        for index, button in enumerate(self.pages[page]):
+        for index, button in enumerate(buttons):
             if button is not None:
                 mask |= 1 << index
                 self.page_output.append(self.packet(
                     "shortcut_slot", page=page, slot=index, id=button.id, label=button.label,
                     icon=button.icon, color=button.color, hold=button.hold,
                 ))
-        self.page_output.append(self.packet("shortcut_end", page=page, mask=mask))
+        fields = {"name": name} if name is not None else {}
+        self.page_output.append(self.packet("shortcut_end", page=page, mask=mask, **fields))
 
     def packet(self, kind, **fields):
         return wire({"type": kind, "session": self.token, **fields})
@@ -175,17 +180,18 @@ class ShortcutSession:
             self.new_token()
         if now >= self.next_offer:
             self.next_offer = now + OFFER_SECONDS
-            return self.packet("shortcut_offer", pages=len(self.pages))
+            fields = {"home": True} if self.home else {}
+            return self.packet("shortcut_offer", pages=len(self.config.pages), **fields)
         if self.page_output:
             return self.page_output.popleft()
         return None
 
 
-def run_duplex(port, pages, worker, sample, logger, *, clock=time.monotonic, sleep=time.sleep):
+def run_duplex(port, config, worker, sample, logger, *, clock=time.monotonic, sleep=time.sleep):
     """Pace metrics, page output and serial reads in a single port owner."""
     port.timeout = port.write_timeout = 0
     port.reset_input_buffer()
-    session = ShortcutSession(pages, worker, logger)
+    session = ShortcutSession(config, worker, logger)
     lines = Lines()
     sample()  # Establish psutil's non-blocking CPU baseline.
     next_sample = clock() + 1

@@ -18,10 +18,10 @@ struct Area {
   bool contains(Position point) const;
 };
 
-enum class Screen { Meter, Status, Shortcut, Settings, Calibrate };
+enum class Screen { Home, Status, Shortcut, Settings, Calibrate };
 enum class Theme : uint8_t { Sport, Racing, Classic };
 enum class Action {
-  None, Meter, Status, Shortcut, Settings, ResetPeaks, Theme, Dimmer, Brighter,
+  None, Home, Status, Shortcut, Settings, ResetPeaks, Theme, Dimmer, Brighter,
   Night, Startup, Calibrate, ResetSettings,
 };
 enum class Gesture { None, Tap, Hold };
@@ -31,7 +31,7 @@ constexpr std::array<Area, 4> kTabs{{{8, kNavTop, 113, 42}, {125, kNavTop, 113, 
 constexpr std::array<Area, 7> kSettingsButtons{{{12, 49, 222, 58}, {246, 49, 108, 58},
     {360, 49, 108, 58}, {12, 119, 222, 58}, {246, 119, 222, 58},
     {12, 189, 222, 58}, {246, 189, 222, 58}}};
-constexpr Area kResetPeaks{305, 203, 163, 54};
+constexpr Area kResetPeaks{305, 181, 163, 45};
 
 struct TouchInput { bool pressed = false; Position raw{}; };
 struct TouchEvent { Gesture gesture = Gesture::None; Position raw{}; };

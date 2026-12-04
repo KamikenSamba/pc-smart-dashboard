@@ -13,8 +13,11 @@ import webbrowser
 
 MAX_PAGES = 8
 SLOTS = 12
+HOME_SLOTS = 4
+HOME_PAGE = MAX_PAGES
 ICONS = ("app", "web", "key", "volume", "mute", "play", "next", "previous", "lock")
 ID = re.compile(r"[A-Za-z0-9_-]{1,16}")
+PAGE_NAME = re.compile(r"[A-Za-z0-9 ._+&()/!-]{1,16}")
 LABEL = re.compile(r"[A-Za-z0-9 ._+&()/!-]{1,12}")
 MEDIA_KEYS = {
     "volume_up": 0xAF, "volume_down": 0xAE, "mute": 0xAD,
@@ -118,9 +121,16 @@ def read_button(value, seen):
     return button
 
 
-def read_pages(path):
+@dataclass(frozen=True)
+class ShortcutConfig:
+    pages: tuple[tuple[Button | None, ...], ...]
+    home: tuple[str | None, ...] = ()
+    page_names: tuple[str | None, ...] = ()
+
+
+def read_shortcuts(path):
     data = parse_json(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict) or data.keys() != {"pages"}:
+    if not isinstance(data, dict) or "pages" not in data or data.keys() - {"pages", "home", "page_names"}:
         raise ValueError("shortcut config must have a pages array")
     pages = data["pages"]
     if not isinstance(pages, list) or not 1 <= len(pages) <= MAX_PAGES:
@@ -131,7 +141,22 @@ def read_pages(path):
         if not isinstance(page, list) or len(page) > SLOTS:
             raise ValueError(f"a page must contain at most {SLOTS} slots")
         result.append(tuple(None if item is None else read_button(item, seen) for item in page))
-    return tuple(result)
+    home = data.get("home", [])
+    if not isinstance(home, list) or len(home) > HOME_SLOTS:
+        raise ValueError(f"home must contain at most {HOME_SLOTS} shortcut IDs")
+    if any(item is not None and (not isinstance(item, str) or item not in seen) for item in home):
+        raise ValueError("home entries must refer to existing shortcut IDs or be null")
+    names = data.get("page_names", [None] * len(pages))
+    if not isinstance(names, list) or len(names) != len(pages):
+        raise ValueError("page_names must have one entry per page")
+    if any(name is not None and (not isinstance(name, str) or not PAGE_NAME.fullmatch(name) or not name.strip())
+           for name in names):
+        raise ValueError("page_names entries must be 1–16 display characters or null")
+    return ShortcutConfig(tuple(result), tuple(home), tuple(names))
+
+
+def read_pages(path):
+    return read_shortcuts(path).pages
 
 
 # INPUT's union must include MOUSEINPUT so sizeof(INPUT) matches the Windows ABI.

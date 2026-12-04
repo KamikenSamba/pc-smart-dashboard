@@ -44,8 +44,8 @@ int main() {
   events.sample({}, 4900);
   assert(events.sample({}, 4950).gesture == Gesture::None);
 
-  assert(hitTest(Screen::Meter, {180, 298}, Gesture::Tap) == Action::Status);
-  assert(hitTest(Screen::Meter, {299, 298}, Gesture::Tap) == Action::Shortcut);
+  assert(hitTest(Screen::Home, {180, 298}, Gesture::Tap) == Action::Status);
+  assert(hitTest(Screen::Home, {299, 298}, Gesture::Tap) == Action::Shortcut);
   assert(hitTest(Screen::Status, {380, 222}, Gesture::Tap) == Action::ResetPeaks);
   assert(hitTest(Screen::Settings, {360, 214}, Gesture::Tap) == Action::None);
   assert(hitTest(Screen::Settings, {360, 214}, Gesture::Hold) == Action::ResetSettings);

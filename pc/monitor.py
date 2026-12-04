@@ -15,10 +15,10 @@ from serial.tools import list_ports
 
 if __package__:
     from .shortcut_link import ActionWorker, run_duplex
-    from .shortcuts import read_pages
+    from .shortcuts import read_shortcuts
 else:
     from shortcut_link import ActionWorker, run_duplex
-    from shortcuts import read_pages
+    from shortcuts import read_shortcuts
 
 BAUD_RATE = 115200
 RECONNECT_INTERVAL = 2
@@ -55,8 +55,8 @@ def sample_frame(interval):
     return (json.dumps({"cpu": cpu_usage, "ram": ram_usage}) + "\n").encode("ascii")
 
 
-def run_monitor(resolve_port, pages=None):
-    worker = ActionWorker() if pages is not None else None
+def run_monitor(resolve_port, shortcuts=None):
+    worker = ActionWorker() if shortcuts is not None else None
     try:
         while True:
             try:
@@ -71,7 +71,7 @@ def run_monitor(resolve_port, pages=None):
                     time.sleep(STARTUP_DELAY)
 
                     if worker is not None:
-                        run_duplex(ser, pages, worker, partial(sample_frame, None), LOGGER)
+                        run_duplex(ser, shortcuts, worker, partial(sample_frame, None), LOGGER)
                         continue
 
                     while True:
@@ -156,11 +156,11 @@ def execute(args, parser):
             run_monitor(resolve_port)
         else:
             try:
-                pages = read_pages(args.shortcuts)
+                shortcuts = read_shortcuts(args.shortcuts)
             except (OSError, UnicodeError, ValueError) as error:
                 LOGGER.error("Shortcut config %s: %s", args.shortcuts, error)
                 parser.error(f"Shortcut config {args.shortcuts}: {error}")
-            run_monitor(resolve_port, pages)
+            run_monitor(resolve_port, shortcuts)
         return 0
     except Exception as error:
         LOGGER.exception("監視を続行できません: %s", error)

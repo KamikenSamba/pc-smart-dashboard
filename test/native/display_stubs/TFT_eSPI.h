@@ -66,7 +66,7 @@ class TFT_eSPI {
   void setTextColor(uint16_t color) { assert(color == TFT_WHITE); textColor_ = color; }
   void setTextColor(uint16_t color, uint16_t) { textColor_ = color; }
   void setTextDatum(int datum) { assert(datum == MC_DATUM || datum == ML_DATUM); }
-  void setTextSize(int scale) { assert(scale == 1 || scale == 2); }
+  void setTextSize(int scale) { assert(scale >= 1 && scale <= 3); }
   int width() const { return 480; }
   int height() const { return 320; }
   void startWrite() {}
