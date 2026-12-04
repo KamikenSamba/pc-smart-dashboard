@@ -10,6 +10,14 @@
 namespace dashboard {
 namespace {
 
+constexpr Area kHeaderLink{326, 4, 146, 26};
+constexpr int kHeaderDividerY = 35;
+constexpr int kTitleX = 18;
+constexpr int kTitleCenterY = 17;
+constexpr int kTitleFont = 2;
+constexpr int kTitleSize = 2;
+constexpr int kTitleRightPadding = 8;
+
 uint16_t rgb(int r, int g, int b, int scale) {
   r = r * scale / 100;
   g = g * scale / 100;
@@ -130,17 +138,23 @@ void drawHeader(TFT_eSPI& tft, Screen screen, const Palette& colors, bool sweepi
   if (screen == Screen::Shortcut) title = "SHORTCUT";
   if (screen == Screen::Settings) title = "SETTINGS";
   if (screen == Screen::Calibrate) title = "TOUCH CALIBRATION";
-  text(tft, title, 18, 17, sweeping ? colors.title : colors.white, 2, 2, ML_DATUM);
-  tft.drawFastHLine(18, 35, 444, colors.trim);
-  tft.drawFastHLine(18, 35, 46, colors.cpu);
-  tft.drawFastHLine(416, 35, 46, colors.ram);
+  // The startup handoff redraws only this title, leaving the link badge intact.
+  tft.fillRect(0, 0, kHeaderLink.x, kHeaderDividerY, TFT_BLACK);
+  tft.setTextSize(kTitleSize);
+  const int availableWidth = kHeaderLink.x - kTitleX - kTitleRightPadding;
+  const int size = tft.textWidth(title, kTitleFont) <= availableWidth ? kTitleSize : 1;
+  text(tft, title, kTitleX, kTitleCenterY, sweeping ? colors.title : colors.white, size, kTitleFont, ML_DATUM);
+  tft.drawFastHLine(18, kHeaderDividerY, 444, colors.trim);
+  tft.drawFastHLine(18, kHeaderDividerY, 46, colors.cpu);
+  tft.drawFastHLine(416, kHeaderDividerY, 46, colors.ram);
 }
 
 void drawLink(TFT_eSPI& tft, const Palette& colors, LinkStatus status) {
-  tft.fillRect(326, 4, 146, 26, TFT_BLACK);
+  tft.fillRect(kHeaderLink.x, kHeaderLink.y, kHeaderLink.width, kHeaderLink.height, TFT_BLACK);
   const uint16_t color = status == LinkStatus::Connected ? colors.ram :
                         status == LinkStatus::Waiting ? colors.minor : colors.red;
-  text(tft, linkStatusText(status), 399, 17, color);
+  text(tft, linkStatusText(status), kHeaderLink.x + kHeaderLink.width / 2,
+       kHeaderLink.y + kHeaderLink.height / 2, color);
 }
 
 void drawTabs(TFT_eSPI& tft, const Palette& colors, Screen screen) {
