@@ -10,9 +10,9 @@ import time
 import serial
 
 if __package__:
-    from .shortcuts import ID, execute_action, parse_json
+    from .shortcuts import ID, MEDIA_KEYS, execute_action, parse_json
 else:
-    from shortcuts import ID, execute_action, parse_json
+    from shortcuts import ID, MEDIA_KEYS, execute_action, parse_json
 
 POLL_SECONDS = 0.015
 OFFER_SECONDS = 1
@@ -67,7 +67,9 @@ class ActionWorker:
                 else:
                     future.set_result(None)
 
-        Thread(target=run, daemon=True, name="dashboard-shortcut").start()
+        # Interpreter shutdown must allow keyboard actions to release their keys.
+        sends_keys = action.kind == "keys" or action.kind in MEDIA_KEYS
+        Thread(target=run, daemon=not sends_keys, name="dashboard-shortcut").start()
         return future
 
 

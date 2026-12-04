@@ -6,7 +6,7 @@ import os
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from pc import monitor, shortcut_link as link, shortcuts
 
@@ -89,31 +89,166 @@ class WindowsActionTests(unittest.TestCase):
         with patch.object(shortcuts, "send_keys") as send:
             for kind, key in shortcuts.MEDIA_KEYS.items():
                 shortcuts.execute_action(shortcuts.Action(kind))
-                send.assert_called_with((key,))
+                send.assert_called_with((key,), paced=False)
         with patch.object(shortcuts.ctypes, "WinDLL", create=True) as dll:
             dll.return_value.LockWorkStation.return_value = 1
             shortcuts.execute_action(LOCK.action)
             dll.return_value.LockWorkStation.assert_called_once_with()
 
+    @staticmethod
+    def keyboard(dll):
+        user32 = dll.return_value
+        user32.GetAsyncKeyState.return_value = 0
+        user32.GetForegroundWindow.return_value = 789
+        user32.GetWindowThreadProcessId.return_value = 123
+        user32.GetKeyboardLayout.return_value = 456
+        scan = {0xA2: 0x1D, 0xA4: 0x38, 0xA0: 0x2A, 0x76: 0x41, 0x5B: 0xE05B, 0x27: 0xE04D}
+        user32.MapVirtualKeyExW.side_effect = lambda key, _mode, _layout: scan.get(key, 0)
+        return user32
+
     @unittest.skipUnless(os.name == "nt", "Windows INPUT ABI")
-    def test_sendinput_orders_down_then_up_and_checks_result(self):
-        observed = []
+    def test_sendinput_paces_modifiers_and_holds_main_then_releases_in_reverse(self):
+        timeline = []
 
         def send(count, events, size):
             self.assertEqual(size, 40 if shortcuts.ctypes.sizeof(shortcuts.ctypes.c_void_p) == 8 else 28)
-            observed.extend((event.data.keyboard.vk, event.data.keyboard.flags) for event in events)
+            self.assertEqual(count, 1)
+            self.assertEqual(events[0].data.keyboard.vk, 0)
+            timeline.append((events[0].data.keyboard.scan, events[0].data.keyboard.flags))
             return count
 
-        with patch.object(shortcuts.ctypes, "WinDLL") as dll:
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep") as wait:
+            user32 = self.keyboard(dll)
+            user32.SendInput.side_effect = send
+            wait.side_effect = lambda delay: timeline.append(delay)
+            shortcuts.send_keys((0x11, 0x12, 0x10, 0x76))
+            user32.GetKeyboardLayout.assert_called_once_with(123)
+            self.assertEqual(user32.MapVirtualKeyExW.call_args_list, [
+                call(0xA2, 4, 456), call(0xA4, 4, 456), call(0xA0, 4, 456), call(0x76, 4, 456),
+            ])
+        self.assertEqual(timeline, [
+            (0x1D, 8), .020, (0x38, 8), .020, (0x2A, 8), .020, (0x41, 8), .100,
+            (0x41, 10), .020, (0x2A, 10), .020, (0x38, 10), .020, (0x1D, 10),
+        ])
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_declined_key_down_releases_only_accepted_keys(self):
+        calls = []
+
+        def send(count, events, _size):
+            event = events[0].data.keyboard
+            calls.append((event.scan, event.flags))
+            return 0 if event.scan == 0x41 else count
+
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep"):
+            user32 = self.keyboard(dll)
+            user32.SendInput.side_effect = send
+            with self.assertRaisesRegex(OSError, "key-down"):
+                shortcuts.send_keys((0x11, 0x10, 0x76))
+        self.assertEqual(calls, [(0x1D, 8), (0x2A, 8), (0x41, 8), (0x2A, 10), (0x1D, 10)])
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_interrupt_while_holding_main_releases_every_key(self):
+        calls = []
+
+        def send(count, events, _size):
+            event = events[0].data.keyboard
+            calls.append((event.scan, event.flags))
+            return count
+
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep") as wait:
+            user32 = self.keyboard(dll)
+            user32.SendInput.side_effect = send
+            wait.side_effect = [None, KeyboardInterrupt()]
+            with self.assertRaises(KeyboardInterrupt):
+                shortcuts.send_keys((0x11, 0x76))
+        self.assertEqual(calls, [(0x1D, 8), (0x41, 8), (0x41, 10), (0x1D, 10)])
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_release_exception_does_not_leave_other_keys_held(self):
+        calls = []
+        successful_releases = set()
+
+        def send(count, events, _size):
+            event = events[0].data.keyboard
+            calls.append((event.scan, event.flags))
+            if event.flags == 10 and event.scan == 0x41:
+                if calls.count((0x41, 10)) < 3:
+                    raise OSError("temporary key-up failure")
+            if event.flags == 10:
+                successful_releases.add(event.scan)
+            return count
+
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep"):
+            user32 = self.keyboard(dll)
+            user32.SendInput.side_effect = send
+            with self.assertRaisesRegex(OSError, "temporary key-up failure"):
+                shortcuts.send_keys((0x11, 0x76))
+        self.assertEqual(calls, [(0x1D, 8), (0x41, 8), (0x41, 10), (0x41, 10), (0x1D, 10), (0x41, 10)])
+        self.assertEqual(successful_releases, {0x1D, 0x41})
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_reports_release_failure_after_bounded_retries(self):
+        calls = []
+
+        def send(count, events, _size):
+            event = events[0].data.keyboard
+            pair = (event.scan, event.flags)
+            calls.append(pair)
+            return 0 if pair == (0x41, 10) else count
+
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep"):
+            user32 = self.keyboard(dll)
+            user32.SendInput.side_effect = send
+            with self.assertRaisesRegex(OSError, "all shortcut key releases"):
+                shortcuts.send_keys((0x11, 0x76))
+        self.assertEqual(calls.count((0x1D, 10)), 1)
+        self.assertEqual(calls.count((0x41, 10)), 3)
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_extended_scan_codes_and_mapping_failure_before_injection(self):
+        events = []
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep"):
+            user32 = self.keyboard(dll)
+
+            def send(count, batch, _size):
+                entry = batch[0].data.keyboard
+                events.append((entry.scan, entry.flags))
+                return count
+
+            user32.SendInput.side_effect = send
+            shortcuts.send_keys((0x5B, 0x27))
+            self.assertEqual(events, [(0x5B, 9), (0x4D, 9), (0x4D, 11), (0x5B, 11)])
+            user32.SendInput.reset_mock()
+            with self.assertRaisesRegex(OSError, "could not map"):
+                shortcuts.send_keys((0x11, 0x70))
+            user32.SendInput.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_media_key_batch_stays_unpaced_and_cleans_up_on_partial_send(self):
+        calls = []
+
+        def send(count, events, _size):
+            calls.append([(item.data.keyboard.vk, item.data.keyboard.flags) for item in events])
+            return 1
+
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll, patch.object(shortcuts, "sleep") as wait:
             user32 = dll.return_value
             user32.GetAsyncKeyState.return_value = 0
             user32.SendInput.side_effect = send
-            shortcuts.send_keys((0x5B, 0x44))
-            self.assertEqual(observed, [(0x5B, 1), (0x44, 0), (0x44, 2), (0x5B, 3)])
-            user32.SendInput.side_effect = None
-            user32.SendInput.return_value = 0
-            with self.assertRaises(OSError):
-                shortcuts.send_keys((0x44,))
+            with self.assertRaisesRegex(OSError, "complete shortcut"):
+                shortcuts.execute_action(shortcuts.Action("volume_up"))
+            wait.assert_not_called()
+        self.assertEqual(calls, [[(0xAF, 1), (0xAF, 3)], [(0xAF, 3)]])
+
+    @unittest.skipUnless(os.name == "nt", "Windows SendInput")
+    def test_existing_held_key_does_not_receive_key_up(self):
+        with patch.object(shortcuts.ctypes, "WinDLL") as dll:
+            user32 = dll.return_value
+            user32.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key == 0x10 else 0
+            with self.assertRaisesRegex(OSError, "already held"):
+                shortcuts.send_keys((0x11, 0x76))
+            user32.SendInput.assert_not_called()
 
 
 class LinkTests(unittest.TestCase):
@@ -202,6 +337,17 @@ class LinkTests(unittest.TestCase):
         finally:
             release.set()
         self.assertIsNone(first.result(timeout=2))
+
+    def test_keyboard_worker_survives_interpreter_shutdown_until_release(self):
+        flags = []
+
+        def run(action):
+            flags.append((action.kind, threading.current_thread().daemon))
+
+        worker = link.ActionWorker(run)
+        for action in (shortcuts.Action("keys", (0x76,)), shortcuts.Action("mute"), OPEN.action):
+            worker.submit(action).result(timeout=2)
+        self.assertEqual(flags, [("keys", False), ("mute", False), ("web", True)])
 
     def test_framer_recovers_after_oversized_invalid_duplicate_and_partial(self):
         lines = link.Lines()
