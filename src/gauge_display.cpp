@@ -30,9 +30,16 @@ constexpr uint16_t kFace = rgb(8, 13, 19);
 constexpr uint16_t kRim = rgb(54, 68, 79);
 constexpr uint16_t kTrim = rgb(28, 39, 50);
 constexpr uint16_t kWhite = rgb(233, 244, 251);
+constexpr uint16_t kStartupTitle = rgb(115, 215, 255);
 constexpr uint16_t kMinorTick = rgb(110, 131, 149);
 constexpr uint16_t kRed = rgb(251, 72, 75);
 constexpr uint16_t kRedMinor = rgb(183, 59, 67);
+
+#ifdef DASHBOARD_DISABLE_STARTUP
+constexpr bool kStartupEnabled = false;
+#else
+constexpr bool kStartupEnabled = true;
+#endif
 
 struct Meter {
   const char* label;
@@ -41,7 +48,7 @@ struct Meter {
   gauge::NeedleMotion motion{};
   gauge::Needle previous{};
   float needlePosition = 0;
-  int value = 0;
+  float sampledUsage = 0;
   int shownValue = -1;
 };
 
@@ -52,6 +59,7 @@ Meter cpu{"CPU", rgb(46, 172, 255)};
 Meter ram{"RAM", rgb(58, 223, 139)};
 LinkStatus shownStatus = LinkStatus::Waiting;
 gauge::FramePacer framePacer;
+gauge::StartupSweep startup;
 
 template <typename Surface>
 void centeredText(Surface& surface, const char* label, int x, int y,
@@ -60,6 +68,11 @@ void centeredText(Surface& surface, const char* label, int x, int y,
   surface.setTextSize(size);
   surface.setTextColor(color, background);
   surface.drawString(label, x, y, font);
+}
+
+void drawTitle(bool sweeping) {
+  centeredText(tft, "PC SMART DASHBOARD", tft.width() / 2, 17,
+               sweeping ? kStartupTitle : kWhite, kBackground, 2, 2);
 }
 
 void drawFace(const Meter& meter) {
@@ -145,9 +158,9 @@ void moveNeedle(Meter& meter, const gauge::Needle& next) {
   meter.previous = next;
 }
 
-void drawValue(Meter& meter) {
+void drawValue(Meter& meter, int value) {
   char text[12];
-  std::snprintf(text, sizeof(text), "%u%%", static_cast<unsigned>(meter.value));
+  std::snprintf(text, sizeof(text), "%u%%", static_cast<unsigned>(value));
   const int x = meter.centerX - kReadoutWidth / 2;
   if (spriteReady) {
     tile.fillRect(0, 0, kReadoutWidth, kReadoutHeight, kBackground);
@@ -159,7 +172,7 @@ void drawValue(Meter& meter) {
     centeredText(tft, text, meter.centerX, kReadoutTop + kReadoutHeight / 2,
                  kWhite, kBackground, 2, 2);
   }
-  meter.shownValue = meter.value;
+  meter.shownValue = value;
 }
 
 void drawStatus(LinkStatus status) {
@@ -167,14 +180,13 @@ void drawStatus(LinkStatus status) {
   centeredText(tft, linkStatusText(status), tft.width() / 2, 300, kWhite, kBackground, 2, 2);
 }
 
-void setMeter(Meter& meter, float value, uint32_t now) {
-  meter.motion.setTarget(value, now);
-  meter.value = static_cast<int>(value + 0.5f);
+void followTelemetry(uint32_t now) {
+  cpu.motion.setTarget(cpu.sampledUsage, now);
+  ram.motion.setTarget(ram.sampledUsage, now);
 }
 
-bool updateMeter(Meter& meter, uint32_t now) {
+bool updateMeter(Meter& meter, float position) {
   bool redrawn = false;
-  const float position = meter.motion.advance(now);
   if (position != meter.needlePosition) {
     meter.needlePosition = position;
     const auto next = gauge::needleAt(position);
@@ -183,8 +195,9 @@ bool updateMeter(Meter& meter, uint32_t now) {
       redrawn = true;
     }
   }
-  if (meter.value != meter.shownValue) {
-    drawValue(meter);
+  const int value = static_cast<int>(meter.sampledUsage + 0.5f);
+  if (value != meter.shownValue) {
+    drawValue(meter, value);
     redrawn = true;
   }
   return redrawn;
@@ -230,7 +243,7 @@ void begin() {
   cpu.centerX = tft.width() / 4;
   ram.centerX = tft.width() - cpu.centerX;
 
-  centeredText(tft, "PC SMART DASHBOARD", tft.width() / 2, 17, kWhite, kBackground, 2, 2);
+  drawTitle(kStartupEnabled);
   tft.drawFastHLine(20, 35, tft.width() - 40, kTrim);
   tft.drawFastHLine(20, 35, 48, cpu.accent);
   tft.drawFastHLine(tft.width() - 68, 35, 48, ram.accent);
@@ -246,14 +259,20 @@ void begin() {
   ram.previous = cpu.previous;
   drawNeedle(tft, cpu.previous, cpu.centerX, kCenterY, cpu.accent);
   drawNeedle(tft, ram.previous, ram.centerX, kCenterY, ram.accent);
-  drawValue(cpu);
-  drawValue(ram);
+  drawValue(cpu, 0);
+  drawValue(ram, 0);
   drawStatus(shownStatus);
+  if (kStartupEnabled) {
+    startup.start(millis());
+  }
 }
 
 void updateUsage(const UsageSample& sample, uint32_t now) {
-  setMeter(cpu, sample.cpu, now);
-  setMeter(ram, sample.ram, now);
+  cpu.sampledUsage = sample.cpu;
+  ram.sampledUsage = sample.ram;
+  if (!startup.active()) {
+    followTelemetry(now);
+  }
 }
 
 void updateLinkStatus(LinkStatus status) {
@@ -268,8 +287,10 @@ void tick(uint32_t now) {
   if (!framePacer.ready(startedUs)) {
     return;
   }
-  const bool cpuDrawn = updateMeter(cpu, now);
-  const bool ramDrawn = updateMeter(ram, now);
+  const bool sweeping = startup.active();
+  const float sweepPosition = sweeping ? startup.advance(now) : 0;
+  const bool cpuDrawn = updateMeter(cpu, sweeping ? sweepPosition : cpu.motion.advance(now));
+  const bool ramDrawn = updateMeter(ram, sweeping ? sweepPosition : ram.motion.advance(now));
 #ifdef DASHBOARD_DIAGNOSTICS
   if (cpuDrawn || ramDrawn) {
     lastDrawUs = micros() - startedUs;
@@ -278,10 +299,16 @@ void tick(uint32_t now) {
     }
     ++drawnFrames;
   }
-  updateDiagnostics(now);
 #else
   (void)cpuDrawn;
   (void)ramDrawn;
+#endif
+  if (sweeping && !startup.active()) {
+    followTelemetry(now);
+    drawTitle(false);
+  }
+#ifdef DASHBOARD_DIAGNOSTICS
+  updateDiagnostics(now);
 #endif
 }
 

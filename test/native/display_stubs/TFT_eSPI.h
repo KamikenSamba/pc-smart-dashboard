@@ -61,8 +61,8 @@ class TFT_eSPI {
  public:
   void init() {}
   void setRotation(int rotation) { assert(rotation == 1); }
-  void setTextColor(uint16_t color) { assert(color == TFT_WHITE); }
-  void setTextColor(uint16_t, uint16_t) {}
+  void setTextColor(uint16_t color) { assert(color == TFT_WHITE); textColor_ = color; }
+  void setTextColor(uint16_t color, uint16_t) { textColor_ = color; }
   void setTextDatum(int datum) { assert(datum == MC_DATUM); }
   void setTextSize(int scale) { assert(scale == 1 || scale == 2); }
   int width() const { return 480; }
@@ -92,11 +92,14 @@ class TFT_eSPI {
   }
   void drawString(const char* text, int x, int y, int font) {
     assert(font == 1 || font == 2);
-    drawCalls.push_back({DrawKind::Text, x, y, 0, 0, TFT_WHITE, text});
+    drawCalls.push_back({DrawKind::Text, x, y, 0, 0, textColor_, text});
   }
   void drawString(const String& text, int x, int y, int font) {
     drawString(text.c_str(), x, y, font);
   }
+
+ private:
+  uint16_t textColor_ = TFT_WHITE;
 };
 
 class TFT_eSprite : public TFT_eSPI {
