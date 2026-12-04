@@ -79,11 +79,11 @@ with serial.Serial("COM3", 115200, write_timeout=1) as port:
 
 ## 自動テスト
 
-Zig 0.15.2 と PlatformIO を使い、リポジトリ直下の PowerShell から実行します。
+Zig 0.15.2 をPATHから参照できるようにし、リポジトリ直下のPowerShellでPlatformIOとホストテストを実行します。
 
 ```powershell
 pio run -e esp32dev
-.\test\native\Run-Native.ps1 -Zig 'C:\path\to\zig.exe'
+.\test\native\Run-Native.ps1 -Zig zig
 ```
 
 モデル、受信処理、タッチと校正、画面遷移、設定保存、起動演出、円形とバーの描画を検証します。Sprite を確保できない場合の直接描画と、無通信時および復旧時の表示も対象です。

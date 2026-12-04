@@ -21,7 +21,7 @@ python -u pc/monitor.py --usb-serial 1234:5678 DASHBOARD01
 ハブ構成で使用してください。接続位置が変わった場合は一覧を取り直します。
 
 ```powershell
-python -u pc/monitor.py --usb-location 1A86:7523 1-4.4
+python -u pc/monitor.py --usb-location 1234:5678 1-2.3
 ```
 
 `--usb-location` は指定した物理経路にある同じVID/PIDの機器を選びます。対象機器用に
@@ -40,11 +40,11 @@ python -u pc/monitor.py --port COM3
 `--save-config` を付けると、指定した接続方法を `pc/dashboard.local.json` に保存して終了します。引数なしで起動すると保存済み設定を読みます。指定する場合は `--usb-serial`、`--usb-location`、`--port` のうち1つを選び、CLIの指定が優先されます。
 
 ```powershell
-.\pc\Start-Dashboard.ps1 --usb-location 1A86:7523 1-4.4 --save-config
+.\pc\Start-Dashboard.ps1 --usb-location 1234:5678 1-2.3 --save-config
 .\pc\Start-Dashboard.ps1
 ```
 
-別の設定ファイルを使う場合は `--config パス` を指定します。JSONは `{"port":"COM3"}`、`{"vid_pid":"1A86:7523","usb_location":"1-4.4"}`、`{"vid_pid":"1234:5678","usb_serial":"DASHBOARD01"}` のいずれかの形です。USB機器の識別値は実機から確認したものを使用します。
+別の設定ファイルを使う場合は `--config パス` を指定します。JSONは `{"port":"COM3"}`、`{"vid_pid":"1234:5678","usb_location":"1-2.3"}`、`{"vid_pid":"1234:5678","usb_serial":"DASHBOARD01"}` のいずれかの形です。USB機器の識別値は実機から確認したものを使用します。
 
 起動スクリプトは `%LOCALAPPDATA%\PCSmartDashboard\monitor.log` に開始後の接続、再接続、異常終了をUTF-8で書きます。直接実行する場合も `--log パス` を指定できます。ログは256 KiBで切り替わり、過去2ファイルを保持します。接続設定のエラーは終了コード2、続行できない実行時エラーは終了コード1です。
 
@@ -89,4 +89,4 @@ python -m unittest discover -s pc/tests -v
 
 ## Windowsショートカット
 
-Ver.1.1.0候補のSHORTCUT画面は、ランチャーの `--shortcuts` に設定JSONを指定して有効にします。[設定方法と実機確認](../docs/SHORTCUTS.md)
+SHORTCUT画面は、ランチャーの `--shortcuts` に設定JSONを指定して有効にします。[設定方法と実機確認](../docs/SHORTCUTS.md) · [Discordの設定](../docs/SHORTCUTS.md#discordの設定)

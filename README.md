@@ -1,6 +1,6 @@
 # PC Smart Dashboard
 
-WindowsのCPU・RAM使用率をUSBシリアル経由でESP32へ送り、480×320のLCDに表示します。Ver.1.0.0候補では、2連円形メーター、通信とピークの確認、タッチ設定、Windowsからの監視開始をまとめています。
+WindowsのCPU・RAM使用率をUSBシリアル経由でESP32へ送り、480×320のLCDに表示します。Ver.1.1.0は2連円形メーター、通信とピークの確認、タッチ設定、Windowsショートカットの4画面を提供します。
 
 ## Windowsで監視を始める
 
@@ -12,11 +12,11 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m serial.tools.list_ports -v
 ```
 
-USBケーブルの抜き差し前後で一覧を比較し、対象のポートを確認します。固有の `SER` がある機器は `--usb-serial`、同じUSB端子で使う機器は `--usb-location` を選べます。`1A86:7523`、`1-4.4`、`COM3` は確認例です。
+USBケーブルの抜き差し前後で一覧を比較し、対象のポートを確認します。固有の `SER` がある機器は `--usb-serial`、同じUSB端子で使う機器は `--usb-location` を選べます。`1234:5678`、`1-2.3`、`COM3` は指定例です。
 
 ```powershell
 # 接続方法を1つ保存する。次の例ではUSB接続位置を使う。
-.\pc\Start-Dashboard.ps1 --usb-location 1A86:7523 1-4.4 --save-config
+.\pc\Start-Dashboard.ps1 --usb-location 1234:5678 1-2.3 --save-config
 .\pc\Start-Dashboard.ps1
 ```
 
@@ -39,7 +39,7 @@ USBケーブルの抜き差し前後で一覧を比較し、対象のポート�
 
 ## Windowsのショートカットを設定する
 
-Ver.1.1.0候補では、アプリ・Web・キー入力・音量・メディア・WindowsロックをLCDのSHORTCUTから操作できます。設定例をコピーして各ページのボタンを編集します。
+アプリ・Web・キー入力・音量・メディア・WindowsロックをLCDのSHORTCUTから操作できます。設定例をコピーして各ページのボタンを編集します。
 
 ```powershell
 if (-not (Test-Path .\pc\shortcuts.local.json)) {
@@ -48,7 +48,7 @@ if (-not (Test-Path .\pc\shortcuts.local.json)) {
 .\pc\Start-Dashboard.ps1 --shortcuts .\pc\shortcuts.local.json
 ```
 
-ロックは長押しで実行します。通信が途絶するとボタン操作は無効になります。[JSONの項目と実機確認](docs/SHORTCUTS.md)
+ロックは長押しで実行します。通信が途絶するとボタン操作は無効になります。[JSONの項目と実機確認](docs/SHORTCUTS.md) · [Discordの設定例とキー割り当て](docs/SHORTCUTS.md#discordの設定)
 
 ## ファームウェアのビルドと書き込み
 
@@ -77,4 +77,4 @@ pio run -e esp32dev -t upload --upload-port COM3
 | タッチできない、位置がずれる | METERで長押しし、十字を順に校正します。反応がない場合はタッチICの型番とSPI配線を確認してください。METERとPCの監視は継続します。 |
 | 設定が戻る | 変更後約2秒待ってから電源を切ります。`SAVE FAILED` が出る場合はNVSへ保存できていません。次回変更時に再試行します。 |
 
-[ロードマップ](docs/ROADMAP.md) · [変更履歴](CHANGELOG.md) · [Ver.1.0.0の実機確認とリリース手順](docs/RELEASE.md)
+[ロードマップ](docs/ROADMAP.md) · [変更履歴](CHANGELOG.md) · [実機確認とリリース手順](docs/RELEASE.md)

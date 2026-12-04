@@ -1,0 +1,18 @@
+{
+  "pages": [
+    [
+      {"id":"discord_open","label":"Discord","icon":"app","color":"#5865F2","action":{"type":"app","path":"%LOCALAPPDATA%\\Discord\\Discord.exe"}},
+      {"id":"discord_mic","label":"Mic Mute","icon":"mute","color":"#54B6FF","action":{"type":"keys","keys":["CTRL","ALT","SHIFT","F7"]}},
+      {"id":"discord_deafen","label":"Deafen","icon":"mute","color":"#54B6FF","action":{"type":"keys","keys":["CTRL","ALT","SHIFT","F8"]}},
+      null,
+      {"id":"discord_overlay","label":"Overlay","icon":"key","color":"#A88CFF","action":{"type":"keys","keys":["CTRL","ALT","SHIFT","F10"]}},
+      {"id":"discord_vol_down","label":"Vol -","icon":"volume","color":"#32CF99","action":{"type":"volume_down"}},
+      {"id":"discord_vol_up","label":"Vol +","icon":"volume","color":"#32CF99","action":{"type":"volume_up"}},
+      null,
+      null,
+      null,
+      null,
+      {"id":"discord_leave","label":"Disconnect","icon":"next","color":"#FF646B","action":{"type":"keys","keys":["CTRL","ALT","SHIFT","F9"]}}
+    ]
+  ]
+}
