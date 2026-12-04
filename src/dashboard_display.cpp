@@ -1,4 +1,5 @@
 #include "dashboard_display.h"
+#include "display_status.h"
 
 #include <TFT_eSPI.h>
 
@@ -87,22 +88,8 @@ void updatePanel(UsagePanel& panel, float usage) {
 }
 
 void drawLinkStatus(LinkStatus status) {
-  const char* label = "WAITING FOR DATA";
-  switch (status) {
-    case LinkStatus::Waiting:
-      break;
-    case LinkStatus::Connected:
-      label = "CONNECTED";
-      break;
-    case LinkStatus::DataError:
-      label = "DATA ERROR";
-      break;
-    case LinkStatus::NoSignal:
-      label = "NO SIGNAL";
-      break;
-  }
   tft.fillRect(0, kStatusTop, tft.width(), kStatusHeight, kBackgroundColor);
-  tft.drawString(label, tft.width() / 2, kStatusY, kFont);
+  tft.drawString(linkStatusText(status), tft.width() / 2, kStatusY, kFont);
 }
 
 }  // namespace

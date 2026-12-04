@@ -1,5 +1,55 @@
 # ESP32の受信データ検証と通信状態の確認
 
+## 円形メーターと診断の実機確認
+
+| PlatformIO環境 | 表示 |
+| --- | --- |
+| `esp32dev` | CPU・RAMの2連円形メーター。既定のビルド。 |
+| `esp32dev_bars` | 既存のバーメーター。 |
+| `esp32dev_diagnostics` | 円形メーターとLCDの診断表示。 |
+
+3構成でボード、ピン、LCDドライバ、SPI周波数、115200 bpsの改行区切りJSONを共用します。ポート一覧で対象機器を確認し、`COM3` は実機に合わせてください。ほかのシリアルアプリを閉じてから診断版を書き込みます。
+
+```powershell
+python -m serial.tools.list_ports -v
+pio run -e esp32dev_diagnostics -t upload --upload-port COM3
+```
+
+1. 起動時に青のCPU・緑のRAM、0〜100%の目盛りと80〜100%の赤い弧、デジタル値、下部の `WAITING FOR DATA` を確認します。受信がなければ約5秒で `NO SIGNAL` になります。
+2. 下の送信例で両端と中間値、加減速、100%から1桁への更新を観察します。デジタル値は正常受信後の次の描画枠で更新し、針は500 msかけて追従します。目盛りや数値の残像とちらつきも確認します。
+3. 約7秒の交互送信中に診断値を記録します。不正データで数値を保持し、最後の正常受信から約5秒で `NO SIGNAL`、正常な再受信で `CONNECTED` に戻ることを確認します。
+4. 既存のバーメーターを確認する場合は `esp32dev_bars`、通常の円形表示に戻す場合は `esp32dev` を `-e` に指定します。
+
+```powershell
+@'
+import json
+import time
+import serial
+
+def send(port, cpu, ram, seconds):
+    print(f"CPU {cpu}% / RAM {ram}%")
+    port.write((json.dumps({"cpu": cpu, "ram": ram}) + "\n").encode("ascii"))
+    time.sleep(seconds)
+
+with serial.Serial("COM3", 115200, write_timeout=1) as port:
+    time.sleep(2)
+    for cpu, ram in [(0, 0), (20, 80), (80, 20), (100, 100), (5, 7)]:
+        send(port, cpu, ram, 1.5)
+    for step in range(24):
+        cpu = 20 if step % 2 else 95
+        send(port, cpu, 115 - cpu, 0.3)
+    send(port, 65, 35, 1)
+    print("Invalid frame, then pause: DATA ERROR -> NO SIGNAL")
+    port.write(b'{"cpu":101,"ram":20}\n')
+    time.sleep(6)
+    send(port, 46, 25, 3)
+'@ | python -u -
+```
+
+- `HEAP` と `MAX BLOCK` は、バイト単位でアクセスできる内部メモリの空き合計と最大連続確保可能サイズです。`PSRAM` はファームウェアが認識した容量です。単位はバイトで、`PSRAM 0` はこの構成で利用可能なPSRAMが認識されていないことを示します。
+- `DRAW` はメーターの直近と起動後最大の描画時間（µs）で、診断行自体と通信状態の描画は計測外です。`FPS` は直近の計測窓で実際に更新したフレーム数を毎秒換算した値です。目標は約30fpsで、静止や同じ描画結果が続く場合は下がるのが正常です。交互送信中の値と33,333 µsのフレーム間隔を照合します。
+- `SPRITE` は153×131のRGB565 Sprite 1枚を共用する状態です。画素とライブラリの予備1画素で40,088 Bを確保します。確保に失敗すると `DIRECT` になり、針と数値を直接部分更新します。診断はLCDに表示し、USBシリアルへ書き出しません。
+
 ## 自動テスト
 
 リポジトリのルートで `pio run -e esp32dev` を実行し、ファームウェアとArduinoJsonの依存関係を準備します。ホスト用C++17コンパイラで同じ `TelemetryReceiver` をビルドします。以下はWindows x64のPowerShellでZigをPATHから使う例です。
@@ -24,12 +74,29 @@ zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
 if ($LASTEXITCODE -eq 0) { .\.pio\dashboard_display_tests.exe }
 ```
 
-## WindowsとESP32での確認
+円形メーターの補間・描画テストは以下で実行します。`direct` はSpriteの確保失敗を再現します。
+
+```powershell
+zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
+    -Iinclude src/gauge_motion.cpp test/native/test_gauge_motion.cpp -o .pio/gauge_motion_tests.exe
+if ($LASTEXITCODE -eq 0) { .\.pio\gauge_motion_tests.exe }
+
+zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
+    -DDASHBOARD_DIAGNOSTICS -Iinclude -Itest/native/display_stubs `
+    src/gauge_display.cpp src/gauge_motion.cpp test/native/test_gauge_display.cpp `
+    -o .pio/gauge_display_tests.exe
+if ($LASTEXITCODE -eq 0) {
+    .\.pio\gauge_display_tests.exe
+    .\.pio\gauge_display_tests.exe direct
+}
+```
+
+## バーメーターでの通信と表示の確認
 
 作業ブランチのファームウェアを既存のPlatformIO環境で書き込みます。対象機器のCOM番号は抜き差し時の `python -m serial.tools.list_ports -v` の差分から特定します。例の `COM3` は実機に合わせてください。書き込みとテストの間は、他のシリアルモニターを閉じます。
 
 ```powershell
-pio run -e esp32dev -t upload --upload-port COM3
+pio run -e esp32dev_bars -t upload --upload-port COM3
 ```
 
 | 操作 | LCDで確認する結果 |

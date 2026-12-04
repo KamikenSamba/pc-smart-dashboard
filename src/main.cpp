@@ -1,13 +1,20 @@
 #include <Arduino.h>
 
-#include "dashboard_display.h"
 #include "telemetry_receiver.h"
+
+#ifdef DASHBOARD_BAR_UI
+#include "dashboard_display.h"
+namespace display = dashboard_display;
+#else
+#include "gauge_display.h"
+namespace display = gauge_display;
+#endif
 
 constexpr size_t kSerialBytesPerLoop = 128;
 
 void setup() {
   Serial.begin(115200);
-  dashboard_display::begin();
+  display::begin();
 }
 
 void loop() {
@@ -27,7 +34,14 @@ void loop() {
     }
   }
   if (receivedSample) {
-    dashboard_display::updateUsage(receiver.latest());
+#ifdef DASHBOARD_BAR_UI
+    display::updateUsage(receiver.latest());
+#else
+    display::updateUsage(receiver.latest(), now);
+#endif
   }
-  dashboard_display::updateLinkStatus(receiver.status());
+  display::updateLinkStatus(receiver.status());
+#ifndef DASHBOARD_BAR_UI
+  display::tick(now);
+#endif
 }
