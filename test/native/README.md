@@ -79,57 +79,14 @@ with serial.Serial("COM3", 115200, write_timeout=1) as port:
 
 ## 自動テスト
 
-リポジトリのルートで `pio run -e esp32dev` を実行し、ファームウェアとArduinoJsonの依存関係を準備します。ホスト用C++17コンパイラで同じ `TelemetryReceiver` をビルドします。以下はWindows x64のPowerShellでZigをPATHから使う例です。
+Zig 0.15.2 と PlatformIO を使い、リポジトリ直下の PowerShell から実行します。
 
 ```powershell
-zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iinclude `
-    -isystem .pio/libdeps/esp32dev/ArduinoJson/src `
-    src/telemetry_receiver.cpp test/native/test_telemetry_receiver.cpp `
-    -o .pio/telemetry_receiver_tests.exe
-if ($LASTEXITCODE -eq 0) { .\.pio\telemetry_receiver_tests.exe }
+pio run -e esp32dev
+.\test\native\Run-Native.ps1 -Zig 'C:\path\to\zig.exe'
 ```
 
-整数・小数・境界値、必須キーや型のエラー、値域外、壊れたJSONと末尾の余分なデータ、分割受信、長すぎる行、5秒の境界、異常フレームの後の復旧、`millis()` の周回を確認します。
-
-描画モジュールのテストは同じホストコンパイラで実行します。テスト用LCDが描画命令を記録し、起動時の配置と色、数値とバーの部分更新、接続状態の表示、同じ表示が続く間の描画省略を検証します。
-
-```powershell
-zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
-    -Iinclude -Itest/native/display_stubs `
-    src/dashboard_display.cpp test/native/test_dashboard_display.cpp `
-    -o .pio/dashboard_display_tests.exe
-if ($LASTEXITCODE -eq 0) { .\.pio\dashboard_display_tests.exe }
-```
-
-円形メーターの補間・描画テストは以下で実行します。`direct` はSpriteの確保失敗を再現します。
-
-```powershell
-zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
-    -Iinclude src/gauge_motion.cpp test/native/test_gauge_motion.cpp -o .pio/gauge_motion_tests.exe
-if ($LASTEXITCODE -eq 0) { .\.pio\gauge_motion_tests.exe }
-
-zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
-    -DDASHBOARD_DIAGNOSTICS -DDASHBOARD_DISABLE_STARTUP -Iinclude -Itest/native/display_stubs `
-    src/gauge_display.cpp src/gauge_motion.cpp test/native/test_gauge_display.cpp `
-    -o .pio/gauge_display_tests.exe
-if ($LASTEXITCODE -eq 0) {
-    .\.pio\gauge_display_tests.exe
-    .\.pio\gauge_display_tests.exe direct
-}
-```
-
-受信ループを含む起動演出のテストは以下です。途中と引き継ぎの瞬間に正常フレームを送り、異常フレーム、最後の正常受信からのタイムアウト、復旧を確認します。`idle` は送信せずに起動するケースです。
-
-```powershell
-zig c++ -target x86_64-windows-gnu -std=c++17 -Wall -Wextra -Wpedantic -Werror `
-    -Iinclude -Itest/native/display_stubs -isystem .pio/libdeps/esp32dev/ArduinoJson/src `
-    src/main.cpp src/gauge_display.cpp src/gauge_motion.cpp src/telemetry_receiver.cpp `
-    test/native/test_gauge_startup.cpp -o .pio/gauge_startup_tests.exe
-if ($LASTEXITCODE -eq 0) {
-    .\.pio\gauge_startup_tests.exe
-    .\.pio\gauge_startup_tests.exe idle
-}
-```
+モデル、受信処理、タッチと校正、画面遷移、設定保存、起動演出、円形とバーの描画を検証します。Sprite を確保できない場合の直接描画と、無通信時および復旧時の表示も対象です。
 
 ## バーメーターでの通信と表示の確認
 

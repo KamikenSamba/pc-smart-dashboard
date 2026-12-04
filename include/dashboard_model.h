@@ -1,0 +1,97 @@
+#pragma once
+
+#include "telemetry_receiver.h"
+
+#include <array>
+#include <cstdint>
+
+namespace dashboard {
+
+constexpr int kWidth = 480;
+constexpr int kHeight = 320;
+constexpr int kNavTop = 276;
+constexpr char kFirmwareVersion[] = "1.0.0";
+
+struct Position { int x = 0; int y = 0; };
+struct Area {
+  int x, y, width, height;
+  bool contains(Position point) const;
+};
+
+enum class Screen { Meter, Status, Settings, Calibrate };
+enum class Theme : uint8_t { Sport, Racing, Classic };
+enum class Action {
+  None, Meter, Status, Settings, ResetPeaks, Theme, Dimmer, Brighter,
+  Night, Startup, Calibrate, ResetSettings,
+};
+enum class Gesture { None, Tap, Hold };
+
+constexpr std::array<Area, 3> kTabs{{{8, kNavTop, 148, 42}, {166, kNavTop, 148, 42},
+                                    {324, kNavTop, 148, 42}}};
+constexpr std::array<Area, 7> kSettingsButtons{{{12, 49, 222, 58}, {246, 49, 108, 58},
+    {360, 49, 108, 58}, {12, 119, 222, 58}, {246, 119, 222, 58},
+    {12, 189, 222, 58}, {246, 189, 222, 58}}};
+constexpr Area kResetPeaks{305, 203, 163, 54};
+
+struct TouchInput { bool pressed = false; Position raw{}; };
+struct TouchEvent { Gesture gesture = Gesture::None; Position raw{}; };
+
+class TouchTracker {
+ public:
+  TouchEvent sample(TouchInput input, uint32_t now);
+
+ private:
+  enum class Phase { Unarmed, Idle, Down, Pressed, Up };
+  Phase phase_ = Phase::Unarmed;
+  Position anchor_{};
+  uint32_t edgeAt_ = 0;
+  uint32_t downAt_ = 0;
+  bool consumed_ = false;
+};
+
+constexpr std::array<Position, 4> kCalibrationTargets{{{34, 56}, {445, 56},
+                                                       {445, 281}, {34, 281}}};
+
+struct Calibration {
+  int16_t left = 0;
+  int16_t right = 0;
+  int16_t top = 0;
+  int16_t bottom = 0;
+  bool swapped = false;
+  bool valid() const;
+  Position map(Position raw) const;
+};
+
+bool calibrate(const std::array<Position, 4>& samples, Calibration& result);
+Action hitTest(Screen screen, Position point, Gesture gesture);
+
+struct Settings {
+  Calibration touch{};
+  Theme theme = Theme::Sport;
+  uint8_t brightness = 100;
+  bool night = false;
+  bool startup = true;
+};
+
+struct SettingsRecord {
+  uint32_t version;
+  int16_t left, right, top, bottom;
+  uint8_t theme, brightness, flags, reserved;
+};
+static_assert(sizeof(SettingsRecord) == 16, "NVS layout must stay fixed");
+
+SettingsRecord encodeSettings(const Settings& settings);
+Settings decodeSettings(const SettingsRecord& record);
+bool changeSetting(Settings& settings, Action action);
+uint8_t displayBrightness(const Settings& settings);
+
+struct Readings {
+  UsageSample latest{};
+  UsageSample peak{};
+  uint32_t lastValidAt = 0;
+  bool hasSample = false;
+  void accept(const UsageSample& sample, uint32_t now);
+  void resetPeaks() { peak = latest; }
+};
+
+}  // namespace dashboard
