@@ -86,3 +86,7 @@ python -m unittest discover -s pc/tests -v
 
 復旧しない場合は `python -m serial.tools.list_ports -v` の抜き差し前後の結果、
 接続ログ、LCDの状態を確認します。ポートを開けない場合はシリアルモニターなどの占有も確認します。
+
+## Windowsショートカット
+
+Ver.1.1.0候補のSHORTCUT画面は、ランチャーの `--shortcuts` に設定JSONを指定して有効にします。[設定方法と実機確認](../docs/SHORTCUTS.md)

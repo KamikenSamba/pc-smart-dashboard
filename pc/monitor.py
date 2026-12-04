@@ -13,6 +13,13 @@ import psutil
 import serial
 from serial.tools import list_ports
 
+if __package__:
+    from .shortcut_link import ActionWorker, run_duplex
+    from .shortcuts import read_pages
+else:
+    from shortcut_link import ActionWorker, run_duplex
+    from shortcuts import read_pages
+
 BAUD_RATE = 115200
 RECONNECT_INTERVAL = 2
 STARTUP_DELAY = 2
@@ -39,7 +46,17 @@ def find_usb_port(vid, pid, identity_field, identity):
     return matches[0]
 
 
-def run_monitor(resolve_port):
+def sample_frame(interval):
+    try:
+        cpu_usage = psutil.cpu_percent(interval=interval)
+        ram_usage = psutil.virtual_memory().percent
+    except (psutil.Error, OSError) as error:
+        raise RuntimeError("CPU・RAM使用率を取得できません") from error
+    return (json.dumps({"cpu": cpu_usage, "ram": ram_usage}) + "\n").encode("ascii")
+
+
+def run_monitor(resolve_port, pages=None):
+    worker = ActionWorker() if pages is not None else None
     try:
         while True:
             try:
@@ -53,15 +70,12 @@ def run_monitor(resolve_port):
                     # Opening the port can reset the ESP32; wait before sending.
                     time.sleep(STARTUP_DELAY)
 
-                    while True:
-                        try:
-                            cpu_usage = psutil.cpu_percent(interval=1)
-                            ram_usage = psutil.virtual_memory().percent
-                        except (psutil.Error, OSError) as error:
-                            raise RuntimeError("CPU・RAM使用率を取得できません") from error
+                    if worker is not None:
+                        run_duplex(ser, pages, worker, partial(sample_frame, None), LOGGER)
+                        continue
 
-                        data = {"cpu": cpu_usage, "ram": ram_usage}
-                        message = (json.dumps(data) + "\n").encode("utf-8")
+                    while True:
+                        message = sample_frame(1)
                         if ser.write(message) != len(message):
                             raise serial.SerialException("送信データが不完全です")
                         # write() sends the data; flush() can block indefinitely
@@ -138,7 +152,15 @@ def execute(args, parser):
         parser.error(f"接続設定を確認してください ({args.config}): {error}")
 
     try:
-        run_monitor(resolve_port)
+        if args.shortcuts is None:
+            run_monitor(resolve_port)
+        else:
+            try:
+                pages = read_pages(args.shortcuts)
+            except (OSError, UnicodeError, ValueError) as error:
+                LOGGER.error("Shortcut config %s: %s", args.shortcuts, error)
+                parser.error(f"Shortcut config {args.shortcuts}: {error}")
+            run_monitor(resolve_port, pages)
         return 0
     except Exception as error:
         LOGGER.exception("監視を続行できません: %s", error)
@@ -165,6 +187,7 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="接続設定JSONを指定します。")
     parser.add_argument("--save-config", action="store_true", help="指定した接続方法を保存して終了します。")
     parser.add_argument("--log", type=Path, help="接続、再試行、異常終了をUTF-8ログへ記録します。")
+    parser.add_argument("--shortcuts", type=Path, metavar="JSON", help="Enable the local Windows shortcut deck.")
     args = parser.parse_args(argv)
 
     if not args.log:

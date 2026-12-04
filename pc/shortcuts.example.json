@@ -1,0 +1,19 @@
+{
+  "pages": [
+    [
+      {"id":"notepad","label":"Notepad","icon":"app","color":"#48A9FF","action":{"type":"app","path":"%WINDIR%\\System32\\notepad.exe"}},
+      {"id":"docs","label":"Dashboard","icon":"web","color":"#32CF99","action":{"type":"web","url":"https://github.com/KamikenSamba/pc-smart-dashboard"}},
+      {"id":"desktop","label":"Desktop","icon":"key","color":"#AB94FF","action":{"type":"keys","keys":["WIN","D"]}},
+      null,
+      {"id":"volume_down","label":"Vol -","icon":"volume","color":"#54B6FF","action":{"type":"volume_down"}},
+      {"id":"volume_up","label":"Vol +","icon":"volume","color":"#54B6FF","action":{"type":"volume_up"}},
+      {"id":"mute","label":"Mute","icon":"mute","color":"#FFC357","action":{"type":"mute"}},
+      {"id":"lock","label":"Lock","icon":"lock","color":"#FF646B","action":{"type":"lock"}}
+    ],
+    [
+      {"id":"previous","label":"Previous","icon":"previous","color":"#5AB8FA","action":{"type":"previous"}},
+      {"id":"play_pause","label":"Play/Pause","icon":"play","color":"#32CF99","action":{"type":"play_pause"}},
+      {"id":"next","label":"Next","icon":"next","color":"#5AB8FA","action":{"type":"next"}}
+    ]
+  ]
+}

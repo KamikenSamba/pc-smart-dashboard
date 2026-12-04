@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ArduinoJson.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -22,7 +24,8 @@ class TelemetryReceiver {
   explicit TelemetryReceiver(uint32_t startedAt) : lastValidAt_(startedAt) {}
 
   // Returns true when a complete, valid sample has been accepted.
-  bool consume(char byte, uint32_t now);
+  using ControlHandler = void (*)(JsonObjectConst frame, uint32_t now);
+  bool consume(char byte, uint32_t now, ControlHandler control = nullptr);
   void updateTimeout(uint32_t now);
   LinkStatus status() const { return status_; }
   const UsageSample& latest() const { return latest_; }

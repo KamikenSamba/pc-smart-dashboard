@@ -7,10 +7,16 @@
 namespace display = dashboard_display;
 #else
 #include "gauge_display.h"
+#include "shortcut_deck.h"
 namespace display = gauge_display;
 #endif
 
 constexpr size_t kSerialBytesPerLoop = 128;
+#ifdef DASHBOARD_BAR_UI
+constexpr TelemetryReceiver::ControlHandler kControlHandler = nullptr;
+#else
+constexpr auto kControlHandler = dashboard::receiveShortcutFrame;
+#endif
 
 void setup() {
   Serial.begin(115200);
@@ -31,7 +37,7 @@ void loop() {
     if (byte < 0) {
       break;
     }
-    if (receiver.consume(static_cast<char>(byte), now)) {
+    if (receiver.consume(static_cast<char>(byte), now, kControlHandler)) {
 #ifdef DASHBOARD_BAR_UI
       receivedSample = true;
 #else

@@ -32,9 +32,23 @@ USBケーブルの抜き差し前後で一覧を比較し、対象のポート�
 | --- | --- |
 | **METER** | CPU・RAMの針、数値、レッドゾーン、通信状態を表示します。下部のタブで移動します。 |
 | **STATUS** | 現在値、起動後またはリセット後のピーク、最終正常受信からの時間、ファームウェアバージョンを表示します。`RESET PEAKS` で現在値を新しいピークの基準にします。 |
+| **SHORTCUT** | JSONで設定したWindows操作を1ページ12ボタンで表示します。矢印でページを移動し、結果を画面下部で確認できます。 |
 | **SETTINGS** | `THEME` をタップしてSport、Racing、Classicを切り替えます。`LIGHT -/+` と `NIGHT MODE` は描画色の明るさを調整します。`STARTUP` は次回起動時に反映されます。`TOUCH CALIBRATION` で再校正し、`FACTORY RESET` の長押しで校正を含む設定を初期化します。 |
 
 設定変更が落ち着いてから約1.2秒後にNVSへ保存するため、電源を切る前に2秒程度待ってください。入力が利用できない機器では通常どおりMETERを表示します。`LIGHT` とナイトモードはLCDに描く色を調整し、GPIO27の物理バックライト駆動は現行設定を使います。
+
+## Windowsのショートカットを設定する
+
+Ver.1.1.0候補では、アプリ・Web・キー入力・音量・メディア・WindowsロックをLCDのSHORTCUTから操作できます。設定例をコピーして各ページのボタンを編集します。
+
+```powershell
+if (-not (Test-Path .\pc\shortcuts.local.json)) {
+    Copy-Item .\pc\shortcuts.example.json .\pc\shortcuts.local.json
+}
+.\pc\Start-Dashboard.ps1 --shortcuts .\pc\shortcuts.local.json
+```
+
+ロックは長押しで実行します。通信が途絶するとボタン操作は無効になります。[JSONの項目と実機確認](docs/SHORTCUTS.md)
 
 ## ファームウェアのビルドと書き込み
 

@@ -90,8 +90,8 @@ void testScreenFlow(bool failSave) {
   advance(1300);
   assert(simulatedNvsWrites == 1 && savedSettings().touch.valid());
 
-  press({240, 299});
-  assert(hasText("FIRMWARE 1.0.0"));
+  press({180, 299});
+  assert(hasText("FIRMWARE 1.1.0"));
   drawCalls.clear();
   Serial.queue("{\"cpu\":82,\"ram\":75}\n{\"cpu\":12,\"ram\":25}\n");
   advance(100);

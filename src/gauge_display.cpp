@@ -10,6 +10,7 @@
 #endif
 
 #include "dashboard_pages.h"
+#include "shortcut_deck.h"
 #include "gauge_motion.h"
 
 namespace gauge_display {
@@ -57,6 +58,7 @@ dashboard::Palette colors;
 dashboard::Screen screen = dashboard::Screen::Meter;
 dashboard::Screen calibrationReturn = dashboard::Screen::Meter;
 dashboard::TouchTracker touch;
+bool shortcutInputReady = false;
 dashboard::Readings readings;
 std::array<dashboard::Position, 4> calibrationSamples{};
 size_t calibrationCorner = 0;
@@ -246,6 +248,10 @@ void repaint(uint32_t now, bool sweeping) {
       statusValuesDirty = ageDirty = true;
       updateStatusPage(now);
       break;
+    case dashboard::Screen::Shortcut:
+      dashboard::drawShortcuts(tft, colors, settings, dashboard::shortcuts, dashboard::kShortcutAll);
+      dashboard::shortcuts.takeDirty();
+      break;
     case dashboard::Screen::Settings:
       dashboard::drawSettingsPage(tft, colors, settings, kStartupEnabled, saveError);
       break;
@@ -324,9 +330,11 @@ void applyAction(dashboard::Action action, uint32_t now) {
   switch (action) {
     case Action::Meter:
     case Action::Status:
+    case Action::Shortcut:
     case Action::Settings: {
       const Screen next = action == Action::Meter ? Screen::Meter :
-                          action == Action::Status ? Screen::Status : Screen::Settings;
+                          action == Action::Status ? Screen::Status :
+                          action == Action::Shortcut ? Screen::Shortcut : Screen::Settings;
       if (screen != next) {
         screen = next;
         repaint(now, startup.active());
@@ -380,7 +388,10 @@ void pollTouch(uint32_t now) {
   } else if (screen == dashboard::Screen::Meter && event.gesture == dashboard::Gesture::Hold) {
     enterCalibration(now);
   } else if (settings.touch.valid()) {
-    applyAction(dashboard::hitTest(screen, settings.touch.map(event.raw), event.gesture), now);
+    const auto position = settings.touch.map(event.raw);
+    const auto action = dashboard::hitTest(screen, position, event.gesture);
+    if (action != dashboard::Action::None) applyAction(action, now);
+    else if (screen == dashboard::Screen::Shortcut) dashboard::shortcuts.touch(position, event.gesture, now);
   }
 }
 
@@ -457,7 +468,16 @@ void updateLinkStatus(LinkStatus status) {
 }
 
 void tick(uint32_t now) {
+  auto& shortcuts = dashboard::shortcuts;
+  shortcuts.tick(screen == dashboard::Screen::Shortcut, shownStatus == LinkStatus::Connected, now);
+  const bool ready = shortcuts.online() && shortcuts.loaded();
+  if (screen == dashboard::Screen::Shortcut && ready != shortcutInputReady) touch = {};
+  shortcutInputReady = ready;
   pollTouch(now);
+  if (screen == dashboard::Screen::Shortcut) {
+    const auto dirty = shortcuts.takeDirty();
+    if (dirty) dashboard::drawShortcuts(tft, colors, settings, shortcuts, dirty);
+  }
   saveWhenQuiet(now);
   const uint32_t startedUs = micros();
   if (!framePacer.ready(startedUs)) {
