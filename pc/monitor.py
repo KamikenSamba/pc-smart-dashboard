@@ -1,8 +1,13 @@
 import argparse
 import json
+import logging
 import re
+import sys
+import tempfile
 import time
 from functools import partial
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 import psutil
 import serial
@@ -12,6 +17,10 @@ BAUD_RATE = 115200
 RECONNECT_INTERVAL = 2
 STARTUP_DELAY = 2
 WRITE_TIMEOUT = 1
+DEFAULT_CONFIG = Path(__file__).with_name("dashboard.local.json")
+LOGGER = logging.getLogger("pc-smart-dashboard")
+LOGGER.addHandler(logging.NullHandler())
+LOGGER.propagate = False
 
 
 def find_usb_port(vid, pid, identity_field, identity):
@@ -40,12 +49,16 @@ def run_monitor(resolve_port):
                     port, BAUD_RATE, write_timeout=WRITE_TIMEOUT
                 ) as ser:
                     print(f"シリアル接続: {port}")
+                    LOGGER.info("シリアル接続: %s", port)
                     # Opening the port can reset the ESP32; wait before sending.
                     time.sleep(STARTUP_DELAY)
 
                     while True:
-                        cpu_usage = psutil.cpu_percent(interval=1)
-                        ram_usage = psutil.virtual_memory().percent
+                        try:
+                            cpu_usage = psutil.cpu_percent(interval=1)
+                            ram_usage = psutil.virtual_memory().percent
+                        except (psutil.Error, OSError) as error:
+                            raise RuntimeError("CPU・RAM使用率を取得できません") from error
 
                         data = {"cpu": cpu_usage, "ram": ram_usage}
                         message = (json.dumps(data) + "\n").encode("utf-8")
@@ -58,15 +71,84 @@ def run_monitor(resolve_port):
             except (serial.SerialException, OSError) as error:
                 print(f"シリアル通信エラー: {error}")
                 print(f"{RECONNECT_INTERVAL}秒後に再接続します")
+                LOGGER.warning("シリアル通信エラー: %s。%s秒後に再接続", error, RECONNECT_INTERVAL)
                 time.sleep(RECONNECT_INTERVAL)
 
     except KeyboardInterrupt:
         print("モニタリングを終了しました")
+        LOGGER.info("Ctrl+Cで監視終了")
+
+
+def port_resolver(settings):
+    if not isinstance(settings, dict):
+        raise ValueError("接続設定にはJSONオブジェクトを指定してください")
+    if settings.keys() == {"port"}:
+        port = settings["port"]
+        if not isinstance(port, str) or not port.strip():
+            raise ValueError("port に空の値は指定できません")
+        return lambda: port.strip()
+
+    fields = {"usb_serial": "serial_number", "usb_location": "location"}
+    for key, field in fields.items():
+        if settings.keys() == {"vid_pid", key}:
+            usb_id = settings["vid_pid"]
+            identity = settings[key]
+            if not isinstance(usb_id, str) or not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", usb_id):
+                raise ValueError("VID:PID は4桁の16進数2組で指定してください")
+            if not isinstance(identity, str) or not identity.strip():
+                raise ValueError("USBシリアル番号またはUSB接続位置を指定してください")
+            vid, pid = (int(part, 16) for part in usb_id.split(":"))
+            return partial(find_usb_port, vid, pid, field, identity.strip())
+    raise ValueError("port、または vid_pid と usb_serial / usb_location の片方を指定してください")
+
+
+def save_config(path, settings):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = Path(file.name)
+    try:
+        with file:
+            json.dump(settings, file, indent=2, ensure_ascii=False)
+            file.write("\n")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def execute(args, parser):
+    explicit = None
+    if args.port is not None:
+        explicit = {"port": args.port}
+    elif args.usb_serial:
+        explicit = dict(zip(("vid_pid", "usb_serial"), args.usb_serial))
+    elif args.usb_location:
+        explicit = dict(zip(("vid_pid", "usb_location"), args.usb_location))
+
+    try:
+        if args.save_config and explicit is None:
+            raise ValueError("--save-config には --port、--usb-serial、--usb-location の指定が必要です")
+        settings = explicit if explicit is not None else json.loads(args.config.read_text(encoding="utf-8-sig"))
+        resolve_port = port_resolver(settings)
+        if args.save_config:
+            save_config(args.config, settings)
+            print(f"接続設定を保存しました: {args.config}")
+            return 0
+    except (OSError, UnicodeError, ValueError) as error:
+        LOGGER.error("接続設定エラー: %s", error)
+        parser.error(f"接続設定を確認してください ({args.config}): {error}")
+
+    try:
+        run_monitor(resolve_port)
+        return 0
+    except Exception as error:
+        LOGGER.exception("監視を続行できません: %s", error)
+        print(f"監視を続行できません: {error}", file=sys.stderr)
+        return 1
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ESP32へPCのCPU・RAM使用率を送信します。")
-    selection = parser.add_mutually_exclusive_group(required=True)
+    selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--port", metavar="COM", help="ポートを手動指定します。")
     selection.add_argument(
         "--usb-serial",
@@ -80,28 +162,27 @@ def main(argv=None):
         metavar=("VID:PID", "LOCATION"),
         help="VID/PIDとUSB接続位置でポートを検出します。",
     )
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="接続設定JSONを指定します。")
+    parser.add_argument("--save-config", action="store_true", help="指定した接続方法を保存して終了します。")
+    parser.add_argument("--log", type=Path, help="接続、再試行、異常終了をUTF-8ログへ記録します。")
     args = parser.parse_args(argv)
 
-    if args.port is not None:
-        if not args.port.strip():
-            parser.error("--port に空の値は指定できません。")
-        run_monitor(lambda: args.port)
-        return
-
-    if args.usb_serial:
-        usb_id, identity = args.usb_serial
-        identity_field = "serial_number"
-    else:
-        usb_id, identity = args.usb_location
-        identity_field = "location"
-
-    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", usb_id):
-        parser.error("VID:PID は4桁の16進数2組で指定してください。")
-    if not identity.strip():
-        parser.error("USBシリアル番号またはUSB接続位置を指定してください。")
-    vid, pid = (int(part, 16) for part in usb_id.split(":"))
-    run_monitor(partial(find_usb_port, vid, pid, identity_field, identity))
+    if not args.log:
+        return execute(args, parser)
+    try:
+        args.log.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(args.log, maxBytes=256 * 1024, backupCount=2, encoding="utf-8")
+    except OSError as error:
+        parser.error(f"ログを開けません ({args.log}): {error}")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    LOGGER.setLevel(logging.INFO)
+    LOGGER.addHandler(handler)
+    try:
+        return execute(args, parser)
+    finally:
+        LOGGER.removeHandler(handler)
+        handler.close()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

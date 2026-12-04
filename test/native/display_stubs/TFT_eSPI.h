@@ -11,6 +11,7 @@ constexpr uint16_t TFT_WHITE = 0xFFFF;
 constexpr uint16_t TFT_BLUE = 0x001F;
 constexpr uint16_t TFT_GREEN = 0x07E0;
 constexpr int MC_DATUM = 4;
+constexpr int ML_DATUM = 3;
 constexpr int PSRAM_ENABLE = 3;
 constexpr int OUTPUT = 1;
 constexpr int HIGH = 1;
@@ -56,6 +57,7 @@ struct DrawCall {
 
 inline std::vector<DrawCall> drawCalls;
 inline bool spriteAllocationWorks = true;
+inline uint16_t simulatedTouchX = 0, simulatedTouchY = 0, simulatedTouchZ = 0;
 
 class TFT_eSPI {
  public:
@@ -63,7 +65,7 @@ class TFT_eSPI {
   void setRotation(int rotation) { assert(rotation == 1); }
   void setTextColor(uint16_t color) { assert(color == TFT_WHITE); textColor_ = color; }
   void setTextColor(uint16_t color, uint16_t) { textColor_ = color; }
-  void setTextDatum(int datum) { assert(datum == MC_DATUM); }
+  void setTextDatum(int datum) { assert(datum == MC_DATUM || datum == ML_DATUM); }
   void setTextSize(int scale) { assert(scale == 1 || scale == 2); }
   int width() const { return 480; }
   int height() const { return 320; }
@@ -76,6 +78,12 @@ class TFT_eSPI {
   void drawFastHLine(int, int, int, uint16_t) {}
   void fillCircle(int, int, int, uint16_t) {}
   void drawCircle(int, int, int, uint16_t) {}
+  uint16_t getTouchRawZ() { return simulatedTouchZ; }
+  uint8_t getTouchRaw(uint16_t* x, uint16_t* y) {
+    *x = simulatedTouchX;
+    *y = simulatedTouchY;
+    return 1;
+  }
   void fillTriangle(int x, int y, int, int, int, int, uint16_t color) {
     drawCalls.push_back({DrawKind::Triangle, x, y, 0, 0, color});
   }

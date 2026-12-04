@@ -6,6 +6,7 @@
 .vscode/ipch
 
 # Python
+pc/dashboard.local.json
 .venv/
 .venv-1/
 __pycache__/

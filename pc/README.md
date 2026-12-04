@@ -37,7 +37,16 @@ CH340のVID/PIDは変換器の情報です。自動検出では利用者が確�
 python -u pc/monitor.py --port COM3
 ```
 
-起動時は `--usb-serial`、`--usb-location`、`--port` のうち1つを指定します。
+`--save-config` を付けると、指定した接続方法を `pc/dashboard.local.json` に保存して終了します。引数なしで起動すると保存済み設定を読みます。指定する場合は `--usb-serial`、`--usb-location`、`--port` のうち1つを選び、CLIの指定が優先されます。
+
+```powershell
+.\pc\Start-Dashboard.ps1 --usb-location 1A86:7523 1-4.4 --save-config
+.\pc\Start-Dashboard.ps1
+```
+
+別の設定ファイルを使う場合は `--config パス` を指定します。JSONは `{"port":"COM3"}`、`{"vid_pid":"1A86:7523","usb_location":"1-4.4"}`、`{"vid_pid":"1234:5678","usb_serial":"DASHBOARD01"}` のいずれかの形です。USB機器の識別値は実機から確認したものを使用します。
+
+起動スクリプトは `%LOCALAPPDATA%\PCSmartDashboard\monitor.log` に開始後の接続、再接続、異常終了をUTF-8で書きます。直接実行する場合も `--log パス` を指定できます。ログは256 KiBで切り替わり、過去2ファイルを保持します。接続設定のエラーは終了コード2、続行できない実行時エラーは終了コード1です。
 
 115200bpsで、`cpu` と `ram` の使用率を改行区切りのJSONとして送ります。
 接続ごとにESP32の起動を2秒待ってから、約1秒間隔で最新の使用率を計測・送信します。
@@ -59,7 +68,7 @@ python -m unittest discover -s pc/tests -v
 ## 実機確認手順（Windows / ESP32）
 
 1. 対象機器を確認したUSB識別情報で自動検出を起動します。ログに対象のCOM番号が出て、
-   コンソールのJSONとLCDの数値・バーが約1秒間隔で更新されることを確認します。
+   コンソールのJSONとLCDの数値・メーターが約1秒間隔で更新されることを確認します。
 2. 対象機器のUSBを抜きます。プロセスが継続して約2秒ごとに再検出することを確認し、
    挿し直してJSON送信とLCD更新が自動再開することを確認します。対象機器を抜いた状態からの
    起動も試します。

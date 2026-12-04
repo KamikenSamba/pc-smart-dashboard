@@ -23,23 +23,27 @@ void loop() {
   receiver.updateTimeout(now);
 
   // Limit work per pass so a continuous stream cannot starve the timeout check.
+#ifdef DASHBOARD_BAR_UI
   bool receivedSample = false;
+#endif
   for (size_t count = 0; count < kSerialBytesPerLoop; ++count) {
     const int byte = Serial.read();
     if (byte < 0) {
       break;
     }
     if (receiver.consume(static_cast<char>(byte), now)) {
+#ifdef DASHBOARD_BAR_UI
       receivedSample = true;
+#else
+      display::updateUsage(receiver.latest(), now);
+#endif
     }
   }
-  if (receivedSample) {
 #ifdef DASHBOARD_BAR_UI
+  if (receivedSample) {
     display::updateUsage(receiver.latest());
-#else
-    display::updateUsage(receiver.latest(), now);
-#endif
   }
+#endif
   display::updateLinkStatus(receiver.status());
 #ifndef DASHBOARD_BAR_UI
   display::tick(now);
