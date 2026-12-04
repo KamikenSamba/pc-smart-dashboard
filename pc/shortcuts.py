@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from time import sleep
 from urllib.parse import urlsplit
 import webbrowser
 
@@ -28,6 +29,13 @@ KEYS.update({
     "HOME": 0x24, "END": 0x23, "PAGEUP": 0x21, "PAGEDOWN": 0x22,
 })
 EXTENDED_KEYS = {0x5B, *range(0x21, 0x29), 0x2E, *MEDIA_KEYS.values()}
+LEFT_MODIFIERS = {0x11: 0xA2, 0x12: 0xA4, 0x10: 0xA0}
+MAPVK_VK_TO_VSC_EX = 4
+KEYEVENTF_EXTENDEDKEY = 0x01
+KEYEVENTF_KEYUP = 0x02
+KEYEVENTF_SCANCODE = 0x08
+KEY_GAP_SECONDS = 0.020
+MAIN_KEY_HOLD_SECONDS = 0.100
 
 
 def unique_object(pairs):
@@ -145,7 +153,89 @@ class Input(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("data", InputData)]
 
 
-def send_keys(keys):
+def insert_keys(send, events):
+    entries = (Input * len(events))(*events)
+    return send(len(entries), entries, ctypes.sizeof(Input))
+
+
+def release_keys(send, pending):
+    # A failed key-up must not prevent the other keys from being released.
+    for _ in range(2):
+        failed = []
+        for event in reversed(pending):
+            try:
+                if insert_keys(send, (event,)) == 1:
+                    continue
+            except Exception:
+                pass
+            failed.append(event)
+        if not failed:
+            return
+        pending = list(reversed(failed))
+    raise OSError("Windows did not accept all shortcut key releases")
+
+
+def send_key_sequence(send, down, up, *, paced):
+    pending = []
+    try:
+        if not paced:
+            pending = list(up)
+            events = (*down, *reversed(up))
+            sent = insert_keys(send, events)
+            if sent == len(events):
+                pending.clear()
+                return
+            # SendInput inserts a prefix of the batch. The media key is released
+            # only if its key-down was accepted and its key-up was not.
+            still_down = min(sent, len(down)) - max(0, sent - len(down))
+            del pending[still_down:]
+            raise OSError("Windows did not accept the complete shortcut")
+
+        for index, (press, release) in enumerate(zip(down, up)):
+            # Keep a release ready even if the call raises before reporting its count.
+            pending.append(release)
+            if insert_keys(send, (press,)) != 1:
+                pending.pop()
+                raise OSError("Windows did not accept a shortcut key-down")
+            sleep(MAIN_KEY_HOLD_SECONDS if index == len(down) - 1 else KEY_GAP_SECONDS)
+
+        while pending:
+            if insert_keys(send, (pending[-1],)) != 1:
+                raise OSError("Windows did not accept a shortcut key-up")
+            pending.pop()
+            if pending:
+                sleep(KEY_GAP_SECONDS)
+    finally:
+        if pending:
+            release_keys(send, pending)
+
+
+def scan_code_keys(user32, keys):
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetKeyboardLayout.argtypes = (wintypes.DWORD,)
+    user32.GetKeyboardLayout.restype = wintypes.HANDLE
+    user32.MapVirtualKeyExW.argtypes = (wintypes.UINT, wintypes.UINT, wintypes.HANDLE)
+    user32.MapVirtualKeyExW.restype = wintypes.UINT
+    window = user32.GetForegroundWindow()
+    thread = user32.GetWindowThreadProcessId(window, None) if window else 0
+    layout = user32.GetKeyboardLayout(thread)
+
+    entries = []
+    for key in keys:
+        scan = user32.MapVirtualKeyExW(LEFT_MODIFIERS.get(key, key), MAPVK_VK_TO_VSC_EX, layout)
+        prefix = scan >> 8
+        if not scan or prefix not in (0, 0xE0):
+            raise OSError(f"Windows could not map shortcut key {key:#x} to a scan code")
+        flags = KEYEVENTF_SCANCODE
+        if prefix == 0xE0:
+            flags |= KEYEVENTF_EXTENDEDKEY
+        entries.append((0, scan & 0xFF, flags))
+    return entries
+
+
+def send_keys(keys, *, paced=True):
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
     user32.GetAsyncKeyState.restype = ctypes.c_short
@@ -156,19 +246,21 @@ def send_keys(keys):
     send.argtypes = (wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int)
     send.restype = wintypes.UINT
 
-    def event(key, released):
-        flags = (0x01 if key in EXTENDED_KEYS else 0) | (0x02 if released else 0)
-        return Input(1, InputData(keyboard=KeyboardInput(key, 0, flags, 0, 0)))
+    if paced:
+        entries = scan_code_keys(user32, keys)
+    else:
+        # System volume and media keys retain their virtual-key batch.
+        entries = [(key, 0, KEYEVENTF_EXTENDEDKEY if key in EXTENDED_KEYS else 0) for key in keys]
 
-    events = (Input * (2 * len(keys)))(
-        *(event(key, False) for key in keys), *(event(key, True) for key in reversed(keys))
-    )
-    sent = send(len(events), events, ctypes.sizeof(Input))
-    if sent != len(events):
-        if sent:
-            releases = (Input * len(keys))(*(event(key, True) for key in reversed(keys)))
-            send(len(releases), releases, ctypes.sizeof(Input))
-        raise OSError("Windows did not accept the complete shortcut")
+    def event(entry, released):
+        key, scan, flags = entry
+        if released:
+            flags |= KEYEVENTF_KEYUP
+        return Input(1, InputData(keyboard=KeyboardInput(key, scan, flags, 0, 0)))
+
+    down = tuple(event(entry, False) for entry in entries)
+    up = tuple(event(entry, True) for entry in entries)
+    send_key_sequence(send, down, up, paced=paced)
 
 
 def execute_action(action):
@@ -182,7 +274,7 @@ def execute_action(action):
     elif action.kind == "keys":
         send_keys(action.argument)
     elif action.kind in MEDIA_KEYS:
-        send_keys((MEDIA_KEYS[action.kind],))
+        send_keys((MEDIA_KEYS[action.kind],), paced=False)
     elif action.kind == "lock":
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         if not user32.LockWorkStation():

@@ -36,7 +36,7 @@ if (-not (Test-Path .\pc\shortcuts.local.json)) {
 | `play_pause`、`next`、`previous` | 対応する再生アプリへメディアキーを送ります。 |
 | `lock` | タップで `HOLD TO RUN` を表示し、約0.9秒の長押しでWindowsのロックを要求します。`WIN` + `L` の割り当ては `lock` を使います。 |
 
-実行対象は設定済みのIDで引きます。ESP32が送るのはID、要求ID、接続識別子、長押しの有無です。アプリ起動は設定済みの実行ファイルを引数配列で直接起動します。キー操作は対話型デスクトップ上のフォーカス先に届き、対象アプリとWindowsの権限に依存します。ロックの結果 `OK` は、Windowsがロック要求を受け付けたことを示します。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [LockWorkStation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-lockworkstation)
+実行対象は設定済みのIDで引きます。ESP32が送るのはID、要求ID、接続識別子、長押しの有無です。アプリ起動は設定済みの実行ファイルを引数配列で直接起動します。キー操作は対話型デスクトップ上のフォーカス先に届き、対象アプリとWindowsの権限に依存します。キー操作やロックの `OK` は、Windowsが入力やロック要求を受理したことを示します。Discordなどの実行結果は、対象アプリの画面で確認してください。 キーボードショートカットは左側の修飾キーとスキャンコードを使用し、キーを順に押してから解放します。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [LockWorkStation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-lockworkstation)
 
 ### USBシリアル通信
 
