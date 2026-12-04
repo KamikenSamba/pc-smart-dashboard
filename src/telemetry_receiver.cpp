@@ -1,7 +1,5 @@
 #include "telemetry_receiver.h"
 
-#include <ArduinoJson.h>
-
 namespace {
 
 class FrameReader {
@@ -48,19 +46,15 @@ bool readUsage(JsonVariantConst field, float& usage) {
   return true;
 }
 
-bool parseSample(const char* data, size_t length, UsageSample& sample) {
-  FrameReader input(data, length);
-  JsonDocument doc;
-  if (deserializeJson(doc, input) || !input.hasOnlyTrailingWhitespace()) {
-    return false;
-  }
-  const JsonObjectConst object = doc.as<JsonObjectConst>();
-  return readUsage(object["cpu"], sample.cpu) && readUsage(object["ram"], sample.ram);
+bool isShortcutControl(JsonObjectConst object) {
+  const auto type = object["type"].as<JsonString>();
+  return type == "shortcut_offer" || type == "shortcut_slot" ||
+         type == "shortcut_end" || type == "shortcut_result";
 }
 
 }  // namespace
 
-bool TelemetryReceiver::consume(char byte, uint32_t now) {
+bool TelemetryReceiver::consume(char byte, uint32_t now, ControlHandler control) {
   if (byte != '\n') {
     if (!discarding_) {
       if (frameSize_ == sizeof(frame_) || byte == '\0') {
@@ -80,16 +74,26 @@ bool TelemetryReceiver::consume(char byte, uint32_t now) {
     return false;
   }
 
-  UsageSample sample;
-  if (!parseSample(frame_, length, sample)) {
-    rejectFrame();
-    return false;
+  FrameReader input(frame_, length);
+  JsonDocument doc;
+  if (!deserializeJson(doc, input) &&
+      input.hasOnlyTrailingWhitespace()) {
+    const auto object = doc.as<JsonObjectConst>();
+    UsageSample sample;
+    if (readUsage(object["cpu"], sample.cpu) && readUsage(object["ram"], sample.ram)) {
+      latest_ = sample;
+      lastValidAt_ = now;
+      status_ = LinkStatus::Connected;
+      return true;
+    }
+    if (isShortcutControl(object) && object["cpu"].isUnbound() &&
+        object["ram"].isUnbound()) {
+      if (control) control(object, now);
+      return false;
+    }
   }
-
-  latest_ = sample;
-  lastValidAt_ = now;
-  status_ = LinkStatus::Connected;
-  return true;
+  rejectFrame();
+  return false;
 }
 
 void TelemetryReceiver::updateTimeout(uint32_t now) {

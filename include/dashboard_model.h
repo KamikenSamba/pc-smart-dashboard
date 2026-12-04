@@ -10,7 +10,7 @@ namespace dashboard {
 constexpr int kWidth = 480;
 constexpr int kHeight = 320;
 constexpr int kNavTop = 276;
-constexpr char kFirmwareVersion[] = "1.0.0";
+constexpr char kFirmwareVersion[] = "1.1.0";
 
 struct Position { int x = 0; int y = 0; };
 struct Area {
@@ -18,16 +18,16 @@ struct Area {
   bool contains(Position point) const;
 };
 
-enum class Screen { Meter, Status, Settings, Calibrate };
+enum class Screen { Meter, Status, Shortcut, Settings, Calibrate };
 enum class Theme : uint8_t { Sport, Racing, Classic };
 enum class Action {
-  None, Meter, Status, Settings, ResetPeaks, Theme, Dimmer, Brighter,
+  None, Meter, Status, Shortcut, Settings, ResetPeaks, Theme, Dimmer, Brighter,
   Night, Startup, Calibrate, ResetSettings,
 };
 enum class Gesture { None, Tap, Hold };
 
-constexpr std::array<Area, 3> kTabs{{{8, kNavTop, 148, 42}, {166, kNavTop, 148, 42},
-                                    {324, kNavTop, 148, 42}}};
+constexpr std::array<Area, 4> kTabs{{{8, kNavTop, 113, 42}, {125, kNavTop, 113, 42},
+                                    {242, kNavTop, 113, 42}, {359, kNavTop, 113, 42}}};
 constexpr std::array<Area, 7> kSettingsButtons{{{12, 49, 222, 58}, {246, 49, 108, 58},
     {360, 49, 108, 58}, {12, 119, 222, 58}, {246, 119, 222, 58},
     {12, 189, 222, 58}, {246, 189, 222, 58}}};

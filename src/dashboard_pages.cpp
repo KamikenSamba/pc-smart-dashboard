@@ -1,5 +1,8 @@
 #include "dashboard_pages.h"
 #include "display_status.h"
+#include "shortcut_deck.h"
+
+#include <cstring>
 
 #include <TFT_eSPI.h>
 #include <cstdio>
@@ -32,6 +35,62 @@ void button(TFT_eSPI& tft, const Palette& colors, const Area& bounds, const char
     text(tft, value, center, bounds.y + 40, colors.white, 1, 2, MC_DATUM, colors.face);
   } else {
     text(tft, label, center, bounds.y + bounds.height / 2, colors.white, 1, 2, MC_DATUM, colors.face);
+  }
+}
+
+void drawShortcutIcon(TFT_eSPI& tft, uint8_t icon, int x, int y, uint16_t color) {
+  const auto line = [&](int x0, int y0, int x1, int y1) {
+    tft.drawLine(x + x0, y + y0, x + x1, y + y1, color);
+  };
+  switch (icon) {
+    case 0:  // Application window
+      tft.drawRect(x - 11, y - 8, 23, 17, color);
+      line(-10, -3, 10, -3);
+      break;
+    case 1:  // Globe
+      tft.drawCircle(x, y, 10, color);
+      line(-9, 0, 9, 0);
+      line(0, -9, 0, 9);
+      break;
+    case 2:  // Keyboard
+      tft.drawRect(x - 12, y - 7, 25, 15, color);
+      for (int dot = -8; dot <= 8; dot += 4) line(dot, -2, dot + 1, -2);
+      line(-6, 3, 6, 3);
+      break;
+    case 3:
+    case 4:  // Speaker and sound/mute mark
+      line(-11, -3, -6, -3);
+      line(-11, -3, -11, 3);
+      line(-11, 3, -6, 3);
+      line(-6, -3, 0, -8);
+      line(-6, 3, 0, 8);
+      line(0, -8, 0, 8);
+      if (icon == 3) {
+        line(4, -5, 8, -2);
+        line(4, 5, 8, 2);
+        line(8, -2, 8, 2);
+      } else {
+        line(4, -4, 11, 4);
+        line(4, 4, 11, -4);
+      }
+      break;
+    case 5:  // Play/pause
+      tft.fillTriangle(x - 11, y - 8, x - 11, y + 8, x, y, color);
+      tft.fillRect(x + 3, y - 7, 2, 15, color);
+      tft.fillRect(x + 8, y - 7, 2, 15, color);
+      break;
+    case 6:
+    case 7: {  // Next/previous
+      const int direction = icon == 6 ? 1 : -1;
+      tft.fillTriangle(x - 10 * direction, y - 8, x - 10 * direction, y + 8,
+                       x + 5 * direction, y, color);
+      line(8 * direction, -8, 8 * direction, 8);
+      break;
+    }
+    case 8:  // Padlock
+      tft.drawCircle(x, y - 4, 5, color);
+      tft.fillRect(x - 8, y - 1, 17, 11, color);
+      break;
   }
 }
 
@@ -68,6 +127,7 @@ Palette makePalette(const Settings& settings) {
 void drawHeader(TFT_eSPI& tft, Screen screen, const Palette& colors, bool sweeping) {
   const char* title = "PC SMART DASHBOARD";
   if (screen == Screen::Status) title = "STATUS";
+  if (screen == Screen::Shortcut) title = "SHORTCUT";
   if (screen == Screen::Settings) title = "SETTINGS";
   if (screen == Screen::Calibrate) title = "TOUCH CALIBRATION";
   text(tft, title, 18, 17, sweeping ? colors.title : colors.white, 2, 2, ML_DATUM);
@@ -84,7 +144,7 @@ void drawLink(TFT_eSPI& tft, const Palette& colors, LinkStatus status) {
 }
 
 void drawTabs(TFT_eSPI& tft, const Palette& colors, Screen screen) {
-  const char* labels[]{"METER", "STATUS", "SETTINGS"};
+  const char* labels[]{"METER", "STATUS", "SHORTCUT", "SETTINGS"};
   for (size_t i = 0; i < kTabs.size(); ++i) {
     button(tft, colors, kTabs[i], labels[i], nullptr,
            i == static_cast<size_t>(screen) ? colors.cpu : colors.trim);
@@ -153,6 +213,49 @@ void drawCalibrationPage(TFT_eSPI& tft, const Palette& colors, size_t corner, bo
   tft.drawCircle(point.x, point.y, 15, colors.cpu);
   tft.drawLine(point.x - 20, point.y, point.x + 20, point.y, colors.white);
   tft.drawLine(point.x, point.y - 20, point.x, point.y + 20, colors.white);
+}
+
+void drawShortcuts(TFT_eSPI& tft, const Palette& colors, const Settings& settings,
+                   const ShortcutDeck& deck, uint16_t dirty) {
+  constexpr const char* statuses[]{"", "RUNNING", "OK", "FAILED", "HOLD TO RUN", "BUSY", "NO REPLY"};
+  const bool ready = deck.online() && deck.loaded();
+  const auto feedback = deck.feedback();
+  for (size_t slot = 0; slot < kShortcutSlots; ++slot) {
+    if (!(dirty & (1u << slot))) continue;
+    const auto bounds = shortcutArea(slot);
+    const auto& shortcut = deck.button(slot);
+    const bool enabled = ready && shortcut.id[0];
+    const bool active = enabled && static_cast<int>(slot) == deck.activeSlot();
+    const auto color = shortcut.color;
+    const uint16_t accent = enabled
+        ? rgb((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, displayBrightness(settings))
+        : colors.trim;
+    const auto face = active ? colors.rim : colors.face;
+    const auto border = active ? (feedback == ShortcutFeedback::Failed ? colors.red : colors.white) : accent;
+    tft.fillRect(bounds.x, bounds.y, bounds.width, bounds.height, face);
+    tft.drawRect(bounds.x, bounds.y, bounds.width, bounds.height, border);
+    const int center = bounds.x + bounds.width / 2;
+    if (enabled) drawShortcutIcon(tft, shortcut.icon, center, bounds.y + 19, accent);
+    const char* label = enabled ? shortcut.label : "-";
+    const int font = std::strlen(label) > 10 ? 1 : 2;
+    text(tft, label, center, bounds.y + 41, enabled ? colors.white : colors.minor,
+         1, font, MC_DATUM, face);
+  }
+  if (!(dirty & kShortcutFooter)) return;
+  tft.fillRect(8, 231, 464, 39, TFT_BLACK);
+  button(tft, colors, kPreviousPage, "<", nullptr, deck.online() && deck.page() > 0 ? colors.cpu : colors.trim);
+  button(tft, colors, kNextPage, ">", nullptr,
+         deck.online() && deck.page() + 1 < deck.pages() ? colors.cpu : colors.trim);
+  char footer[40];
+  if (!deck.online()) {
+    std::snprintf(footer, sizeof(footer), "SHORTCUTS OFFLINE");
+  } else if (!deck.loaded()) {
+    std::snprintf(footer, sizeof(footer), "LOADING PAGE");
+  } else {
+    std::snprintf(footer, sizeof(footer), "%u / %u  %s", unsigned(deck.page() + 1),
+                  unsigned(deck.pages()), statuses[static_cast<size_t>(feedback)]);
+  }
+  text(tft, footer, 240, 249, ready ? colors.white : colors.minor);
 }
 
 void drawTouchHint(TFT_eSPI& tft, const Palette& colors) {
