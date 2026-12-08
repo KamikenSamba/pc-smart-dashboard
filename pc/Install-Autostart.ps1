@@ -96,7 +96,11 @@ try {
 $log = Join-Path $root 'monitor.log'
 $arguments = '"{0}" --config "{1}" --shortcuts "{2}" --log "{3}"' -f $program, $connection, $shortcuts, $log
 $action = New-ScheduledTaskAction -Execute $pythonWindowless -Argument $arguments -WorkingDirectory $app
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+$logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+# Task Scheduler can record an action's nonzero exit without retrying the task.
+# This trigger also recovers an exited monitor while IgnoreNew protects the live one.
+$recoveryTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$recoveryTrigger.Repetition.StopAtDurationEnd = $false
 $principal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Limited
 $settingsArgs = @{
     MultipleInstances = 'IgnoreNew'
@@ -108,7 +112,7 @@ $settingsArgs = @{
     RestartInterval = New-TimeSpan -Minutes 1
 }
 $settings = New-ScheduledTaskSettingsSet @settingsArgs
-$definition = New-ScheduledTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+$definition = New-ScheduledTask -Action $action -Trigger @($logonTrigger, $recoveryTrigger) -Principal $principal -Settings $settings
 if ($PrepareOnly) {
     Write-Host "Prepared $app. No task registered."
     return $definition
