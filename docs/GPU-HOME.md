@@ -18,7 +18,9 @@ nvidia-smi --id=0 --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory
 
 LibreHardwareMonitorはポータブル版を `%LOCALAPPDATA%\PCSmartDashboard\lhm` に展開し、CPU温度の行が出ることを確認します。Optionsで **Log Sensors** を有効にし、ログ間隔を2秒、必要に応じてローテーションをDailyに設定します。CSVは実行ファイルと同じ場所に生成されます。別の場所に展開する場合は、監視の実行環境の `PCSD_LHM_LOG_DIR` にそのディレクトリを指定します。現行版で廃止されたWMIに依存せず、Remote Web Serverの有効化も不要です。 [LibreHardwareMonitor公式リリース](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) · [WMIについての変更](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/issues/2143)
 
-常設時はLibreHardwareMonitorをPC側の監視とは別のログオンタスクにし、現在のユーザーの対話セッションで起動します。今回のCPU計測は標準権限で動作しました。ログの対象をCPUに絞り、Dailyで日付ごとに分割します。2秒間隔で記録した実測の行サイズから、連続稼働時の見込みは約23 MiB/日、約158 MiB/7日です。センサーの列数で変わるため、実運用では日ごとのサイズを確認し、必要な期間を過ぎたCSVだけを整理します。
+公式版0.9.6のWindows実行ファイルは管理者権限を要求します。このPCの標準権限セッションでは公式ライブラリのCPU Package温度も取得できませんでした。監視プログラムは標準権限のまま動作し、有効なCPU温度のCSVが届くまでは `N/A` を表示します。 [公式版の実行マニフェスト](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitor/Resources/app.manifest)
+
+CSVはCPUに絞り、2秒間隔・Dailyで記録すると、今回の実測では約23 MiB/日、約158 MiB/7日が目安です。Windows用の `pc/cleanup_sensor_logs.py` は既定の `%LOCALAPPDATA%\PCSmartDashboard\lhm` 直下にある対象のCSVだけを整理します。更新から168時間を超えたファイルが対象で、当日分、使用中のファイル、別ファイルへのリンクは保持します。常設では標準権限の `pythonw.exe` から、ログオン時と毎日03:30に実行するタスクを使用します。
 
 ## テレメトリー
 
