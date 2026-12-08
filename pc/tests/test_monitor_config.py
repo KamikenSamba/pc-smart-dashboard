@@ -39,6 +39,11 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0](), "COM4")
         self.assertEqual(json.loads(self.path.read_text()), {"port": "COM3"})
 
+    def test_protected_sensor_logs_are_opt_in(self):
+        with patch.dict("os.environ", {"ProgramData": str(self.root)}), patch.object(monitor, "run_monitor") as run:
+            self.assertEqual(monitor.main(["--port", "COM3", "--protected-sensor-logs"]), 0)
+            self.assertEqual(run.call_args.kwargs["log_directory"], self.root / "PCSmartDashboard" / "SensorLogs")
+
     def test_missing_invalid_or_ambiguous_config_does_not_open_serial(self):
         with patch.object(monitor, "run_monitor") as run:
             for config in (None, "{", '{"port":3}', '{"port":"COM3", "usb_location":"1-4.4"}'):

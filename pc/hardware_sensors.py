@@ -63,6 +63,10 @@ def cpu_log_directory():
     return Path(os.environ.get("PCSD_LHM_LOG_DIR") or default_root / "lhm")
 
 
+def protected_cpu_log_directory():
+    return Path(os.environ["ProgramData"]) / "PCSmartDashboard" / "SensorLogs"
+
+
 def read_cpu_log(folder, date):
     """Read the latest complete row from today's LibreHardwareMonitor CSV."""
     try:
@@ -142,7 +146,7 @@ class SensorReading:
 
 
 class HardwareSensors:
-    def __init__(self, clock=sensor_clock, wall_clock=time.time):
+    def __init__(self, clock=sensor_clock, wall_clock=time.time, *, log_directory=None):
         self._clock = clock
         self._wall_clock = wall_clock
         self._stop = Event()
@@ -150,6 +154,7 @@ class HardwareSensors:
         self._cpu = None
         self._last_cpu_poll = None
         self._cpu_valid_after = 0
+        self._log_directory = log_directory
 
     def __enter__(self):
         if os.name == "nt":
@@ -157,7 +162,7 @@ class HardwareSensors:
             if nvidia:
                 query = (nvidia, "--id=0", GPU_QUERY, "--format=csv,noheader,nounits")
                 self._start("_gpu", lambda: self._query_gpu(query), GPU_POLL_SECONDS)
-            folder = cpu_log_directory()
+            folder = self._log_directory or cpu_log_directory()
             self._start("_cpu", lambda: self._query_cpu(folder), CPU_POLL_SECONDS)
         return self
 

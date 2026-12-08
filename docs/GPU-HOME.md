@@ -20,6 +20,8 @@ LibreHardwareMonitorはポータブル版を `%LOCALAPPDATA%\PCSmartDashboard\lh
 
 公式版0.9.6のWindows実行ファイルは管理者権限を要求します。このPCの標準権限セッションでは公式ライブラリのCPU Package温度も取得できませんでした。監視プログラムは標準権限のまま動作し、有効なCPU温度のCSVが届くまでは `N/A` を表示します。 [公式版の実行マニフェスト](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitor/Resources/app.manifest)
 
+CPU温度収集だけを管理者権限に分離する常設構成では、実行ファイルと依存DLLを保護した上でCSVの出力先を分けます。 [CPU温度収集の保護配置](PROTECTED-CPU.md)
+
 CSVはCPUに絞り、2秒間隔・Dailyで記録すると、今回の実測では約23 MiB/日、約158 MiB/7日が目安です。Windows用の `pc/cleanup_sensor_logs.py` は既定の `%LOCALAPPDATA%\PCSmartDashboard\lhm` 直下にある対象のCSVだけを整理します。更新から168時間を超えたファイルが対象で、当日分、使用中のファイル、別ファイルへのリンクは保持します。常設では標準権限の `pythonw.exe` から、ログオン時と毎日03:30に実行するタスクを使用します。
 
 ## テレメトリー

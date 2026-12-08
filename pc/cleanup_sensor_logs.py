@@ -1,5 +1,6 @@
 """Remove closed LibreHardwareMonitor CSV files older than seven days on Windows."""
 
+import argparse
 import ctypes
 from ctypes import wintypes
 from datetime import date
@@ -8,6 +9,11 @@ from pathlib import Path
 import re
 import stat
 import time
+
+if __package__:
+    from .hardware_sensors import protected_cpu_log_directory
+else:
+    from hardware_sensors import protected_cpu_log_directory
 
 
 LOG_NAME = re.compile(r"LibreHardwareMonitorLog-(\d{4}-\d{2}-\d{2})(?:-[1-9]\d*)?\.csv")
@@ -92,5 +98,9 @@ def cleanup(folder, *, now_ns=None):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--protected-sensor-logs", action="store_true")
+    args = parser.parse_args()
     root = Path(os.environ["LOCALAPPDATA"]) / "PCSmartDashboard"
-    print(f"Expired CPU sensor logs removed: {cleanup(root / 'lhm')}")
+    folder = protected_cpu_log_directory() if args.protected_sensor_logs else root / "lhm"
+    print(f"Expired CPU sensor logs removed: {cleanup(folder)}")

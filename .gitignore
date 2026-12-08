@@ -16,6 +16,10 @@ __pycache__/
 # PlatformIO
 .pio/
 
+# Windows CPU collector build output
+pc/cpu_sensor_collector/bin/
+pc/cpu_sensor_collector/obj/
+
 # Firmware backup
 backups/
 
