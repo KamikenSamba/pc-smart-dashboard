@@ -16,11 +16,11 @@ import serial
 from serial.tools import list_ports
 
 if __package__:
-    from .hardware_sensors import HardwareSensors
+    from .hardware_sensors import HardwareSensors, protected_cpu_log_directory
     from .shortcut_link import ActionWorker, run_duplex
     from .shortcuts import read_shortcuts
 else:
-    from hardware_sensors import HardwareSensors
+    from hardware_sensors import HardwareSensors, protected_cpu_log_directory
     from shortcut_link import ActionWorker, run_duplex
     from shortcuts import read_shortcuts
 
@@ -102,9 +102,9 @@ def instance_guard():
         yield
 
 
-def run_monitor(resolve_port, shortcuts=None):
+def run_monitor(resolve_port, shortcuts=None, *, log_directory=None):
     try:
-        with HardwareSensors() as sensors:
+        with HardwareSensors(log_directory=log_directory) as sensors:
             stream_usage(resolve_port, shortcuts, sensors)
     except KeyboardInterrupt:
         print("モニタリングを終了しました")
@@ -210,10 +210,11 @@ def execute(args, parser):
                 parser.error(f"Shortcut config {args.shortcuts}: {error}")
         if args.check_config:
             return 0
+        options = {"log_directory": protected_cpu_log_directory()} if args.protected_sensor_logs else {}
         if shortcuts is None:
-            run_monitor(resolve_port)
+            run_monitor(resolve_port, **options)
         else:
-            run_monitor(resolve_port, shortcuts)
+            run_monitor(resolve_port, shortcuts, **options)
         return 0
     except Exception as error:
         LOGGER.exception("監視を続行できません: %s", error)
@@ -242,6 +243,8 @@ def main(argv=None):
     parser.add_argument("--log", type=Path, help="接続、再試行、異常終了をUTF-8ログへ記録します。")
     parser.add_argument("--shortcuts", type=Path, metavar="JSON", help="Enable the local Windows shortcut deck.")
     parser.add_argument("--check-config", action="store_true", help="Validate local settings without opening serial.")
+    parser.add_argument("--protected-sensor-logs", action="store_true",
+                        help="Read CPU sensor logs from the protected ProgramData deployment.")
     args = parser.parse_args(argv)
     if args.save_config or args.check_config:
         return run_with_logging(args, parser)

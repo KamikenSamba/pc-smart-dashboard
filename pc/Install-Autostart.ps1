@@ -5,7 +5,8 @@ param(
     [string]$VidPid,
     [string]$UsbLocation,
     [string]$Python = 'py.exe',
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    [switch]$UseProtectedSensorLogs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +96,7 @@ try {
 
 $log = Join-Path $root 'monitor.log'
 $arguments = '"{0}" --config "{1}" --shortcuts "{2}" --log "{3}"' -f $program, $connection, $shortcuts, $log
+if ($UseProtectedSensorLogs) { $arguments += ' --protected-sensor-logs' }
 $action = New-ScheduledTaskAction -Execute $pythonWindowless -Argument $arguments -WorkingDirectory $app
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 # Task Scheduler can record an action's nonzero exit without retrying the task.
