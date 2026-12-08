@@ -1,4 +1,5 @@
 from concurrent.futures import Future
+from contextlib import nullcontext
 from pathlib import Path
 import json
 import logging
@@ -79,7 +80,8 @@ class ConfigTests(unittest.TestCase):
                         shortcuts.read_pages(path)
 
     def test_invalid_config_fails_before_open_and_legacy_is_opt_in(self):
-        with tempfile.TemporaryDirectory() as dir_, patch.object(monitor, "run_monitor") as run:
+        with (tempfile.TemporaryDirectory() as dir_, patch.object(monitor, "run_monitor") as run,
+              patch.object(monitor, "instance_guard", side_effect=nullcontext)):
             path = Path(dir_) / "missing.json"
             with self.assertRaises(SystemExit) as error, patch("sys.stderr"):
                 monitor.main(["--port", "COM3", "--shortcuts", str(path)])

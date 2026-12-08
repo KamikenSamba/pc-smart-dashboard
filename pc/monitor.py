@@ -1,10 +1,12 @@
 import argparse
 import json
 import logging
+import os
 import re
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from functools import partial
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -25,6 +27,7 @@ RECONNECT_INTERVAL = 2
 STARTUP_DELAY = 2
 WRITE_TIMEOUT = 1
 DEFAULT_CONFIG = Path(__file__).with_name("dashboard.local.json")
+INSTANCE_LOCK_PATH = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "PCSmartDashboard" / "monitor.lock"
 LOGGER = logging.getLogger("pc-smart-dashboard")
 LOGGER.addHandler(logging.NullHandler())
 LOGGER.propagate = False
@@ -55,6 +58,45 @@ def sample_frame(interval):
     return (json.dumps({"cpu": cpu_usage, "ram": ram_usage}) + "\n").encode("ascii")
 
 
+def open_serial(port):
+    connection = serial.Serial(baudrate=BAUD_RATE, write_timeout=WRITE_TIMEOUT)
+    # Avoid pulsing EN/BOOT on auto-reset boards when reopening the UART.
+    connection.dtr = False
+    connection.rts = False
+    connection.port = port
+    try:
+        connection.open()
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
+class AlreadyRunning(Exception):
+    pass
+
+
+@contextmanager
+def instance_guard():
+    if os.name != "nt":
+        yield
+        return
+    import errno
+    import msvcrt
+
+    INSTANCE_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with INSTANCE_LOCK_PATH.open("a+b") as lock:
+        lock.seek(0)
+        try:
+            # Windows permits locking one byte beyond the end of this file.
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            if error.errno != errno.EACCES:
+                raise
+            raise AlreadyRunning from error
+        yield
+
+
 def run_monitor(resolve_port, shortcuts=None):
     worker = ActionWorker() if shortcuts is not None else None
     try:
@@ -62,12 +104,10 @@ def run_monitor(resolve_port, shortcuts=None):
             try:
                 # Windows can assign a different COM number when USB reconnects.
                 port = resolve_port()
-                with serial.Serial(
-                    port, BAUD_RATE, write_timeout=WRITE_TIMEOUT
-                ) as ser:
+                with open_serial(port) as ser:
                     print(f"シリアル接続: {port}")
                     LOGGER.info("シリアル接続: %s", port)
-                    # Opening the port can reset the ESP32; wait before sending.
+                    # Allow devices that reset during enumeration to finish booting.
                     time.sleep(STARTUP_DELAY)
 
                     if worker is not None:
@@ -152,14 +192,18 @@ def execute(args, parser):
         parser.error(f"接続設定を確認してください ({args.config}): {error}")
 
     try:
-        if args.shortcuts is None:
-            run_monitor(resolve_port)
-        else:
+        shortcuts = None
+        if args.shortcuts is not None:
             try:
                 shortcuts = read_shortcuts(args.shortcuts)
             except (OSError, UnicodeError, ValueError) as error:
                 LOGGER.error("Shortcut config %s: %s", args.shortcuts, error)
                 parser.error(f"Shortcut config {args.shortcuts}: {error}")
+        if args.check_config:
+            return 0
+        if shortcuts is None:
+            run_monitor(resolve_port)
+        else:
             run_monitor(resolve_port, shortcuts)
         return 0
     except Exception as error:
@@ -188,8 +232,22 @@ def main(argv=None):
     parser.add_argument("--save-config", action="store_true", help="指定した接続方法を保存して終了します。")
     parser.add_argument("--log", type=Path, help="接続、再試行、異常終了をUTF-8ログへ記録します。")
     parser.add_argument("--shortcuts", type=Path, metavar="JSON", help="Enable the local Windows shortcut deck.")
+    parser.add_argument("--check-config", action="store_true", help="Validate local settings without opening serial.")
     args = parser.parse_args(argv)
+    if args.save_config or args.check_config:
+        return run_with_logging(args, parser)
+    try:
+        with instance_guard():
+            return run_with_logging(args, parser)
+    except AlreadyRunning:
+        print("PC Smart Dashboard monitor is already running.")
+        return 0
+    except OSError as error:
+        print(f"Could not acquire the monitor lock: {error}", file=sys.stderr)
+        return 1
 
+
+def run_with_logging(args, parser):
     if not args.log:
         return execute(args, parser)
     try:

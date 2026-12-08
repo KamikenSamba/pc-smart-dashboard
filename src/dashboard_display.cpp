@@ -1,4 +1,5 @@
 #include "dashboard_display.h"
+#include "display_power.h"
 #include "display_status.h"
 
 #include <TFT_eSPI.h>
@@ -6,7 +7,6 @@
 namespace dashboard_display {
 namespace {
 
-constexpr int kBacklightPin = 27;
 constexpr int kRotation = 1;
 constexpr uint16_t kBackgroundColor = TFT_BLACK;
 constexpr uint16_t kTextColor = TFT_WHITE;
@@ -95,8 +95,8 @@ void drawLinkStatus(LinkStatus status) {
 }  // namespace
 
 void begin() {
-  pinMode(kBacklightPin, OUTPUT);
-  digitalWrite(kBacklightPin, HIGH);
+  pinMode(display_power::kBacklightPin, OUTPUT);
+  digitalWrite(display_power::kBacklightPin, HIGH);
 
   tft.init();
   tft.setRotation(kRotation);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "telemetry_receiver.h"
+#include "display_power.h"
 
 #include <array>
 #include <cstdint>
@@ -22,15 +23,17 @@ enum class Screen { Home, Status, Shortcut, Settings, Calibrate };
 enum class Theme : uint8_t { Sport, Racing, Classic };
 enum class Action {
   None, Home, Status, Shortcut, Settings, ResetPeaks, Theme, Dimmer, Brighter,
-  Night, Startup, Calibrate, ResetSettings,
+  Night, Startup, Calibrate, ResetSettings, AutoOff, AutoWake, IdleTimeout,
 };
 enum class Gesture { None, Tap, Hold };
 
 constexpr std::array<Area, 4> kTabs{{{8, kNavTop, 113, 42}, {125, kNavTop, 113, 42},
                                     {242, kNavTop, 113, 42}, {359, kNavTop, 113, 42}}};
-constexpr std::array<Area, 7> kSettingsButtons{{{12, 49, 222, 58}, {246, 49, 108, 58},
-    {360, 49, 108, 58}, {12, 119, 222, 58}, {246, 119, 222, 58},
-    {12, 189, 222, 58}, {246, 189, 222, 58}}};
+constexpr std::array<Area, 10> kSettingsButtons{{{12, 43, 222, 40}, {246, 43, 108, 40},
+    {360, 43, 108, 40}, {12, 88, 222, 40}, {246, 88, 222, 40},
+    {12, 133, 222, 40}, {246, 133, 222, 40}, {12, 178, 222, 40},
+    {246, 178, 222, 40}, {12, 223, 456, 40}}};
+constexpr size_t kResetSettingsIndex = 6;
 constexpr Area kResetPeaks{305, 181, 163, 45};
 
 struct TouchInput { bool pressed = false; Position raw{}; };
@@ -71,12 +74,13 @@ struct Settings {
   uint8_t brightness = 100;
   bool night = false;
   bool startup = true;
+  display_power::Settings power{};
 };
 
 struct SettingsRecord {
   uint32_t version;
   int16_t left, right, top, bottom;
-  uint8_t theme, brightness, flags, reserved;
+  uint8_t theme, brightness, flags, timeout;
 };
 static_assert(sizeof(SettingsRecord) == 16, "NVS layout must stay fixed");
 

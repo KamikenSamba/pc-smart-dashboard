@@ -39,8 +39,8 @@ void button(TFT_eSPI& tft, const Palette& colors, const Area& bounds, const char
   tft.drawRect(bounds.x, bounds.y, bounds.width, bounds.height, border);
   const int center = bounds.x + bounds.width / 2;
   if (value) {
-    text(tft, label, center, bounds.y + 18, colors.minor, 1, 2, MC_DATUM, colors.face);
-    text(tft, value, center, bounds.y + 40, colors.white, 1, 2, MC_DATUM, colors.face);
+    text(tft, label, center, bounds.y + bounds.height / 3, colors.minor, 1, 2, MC_DATUM, colors.face);
+    text(tft, value, center, bounds.y + bounds.height * 3 / 4, colors.white, 1, 2, MC_DATUM, colors.face);
   } else {
     text(tft, label, center, bounds.y + bounds.height / 2, colors.white, 1, 2, MC_DATUM, colors.face);
   }
@@ -203,15 +203,19 @@ void drawSettingsPage(TFT_eSPI& tft, const Palette& colors, const Settings& s,
   constexpr const char* kThemes[]{"Sport", "Racing", "Classic"};
   char level[8];
   std::snprintf(level, sizeof(level), "%u%%", static_cast<unsigned>(s.brightness));
+  char timeout[12];
+  std::snprintf(timeout, sizeof(timeout), "%u s", unsigned(s.power.seconds()));
   const char* values[]{kThemes[static_cast<size_t>(s.theme)], level, level, s.night ? "ON" : "OFF",
                        !canPlayIntro ? "DISABLED BY BUILD" : (s.startup ? "ON NEXT BOOT" : "OFF NEXT BOOT"),
-                       s.touch.valid() ? "CALIBRATED" : "START", "HOLD TO RESET"};
+                       s.touch.valid() ? "CALIBRATED" : "START", "HOLD TO RESET",
+                       s.power.autoOff ? "ON" : "OFF", s.power.autoWake ? "ON" : "OFF", timeout};
   constexpr const char* labels[]{"THEME", "LIGHT -", "LIGHT +", "NIGHT MODE",
-                                 "STARTUP", "TOUCH CALIBRATION", "FACTORY RESET"};
+                                 "STARTUP", "TOUCH CALIBRATION", "FACTORY RESET",
+                                 "AUTO POWER OFF", "AUTO WAKE", "IDLE TIMEOUT"};
   for (size_t i = 0; i < kSettingsButtons.size(); ++i) {
     button(tft, colors, kSettingsButtons[i], labels[i], values[i], colors.rim);
   }
-  text(tft, saveError ? "SAVE FAILED" : "LIGHT ADJUSTS SCREEN COLORS", 240, 260,
+  text(tft, saveError ? "SAVE FAILED" : "LIGHT ADJUSTS SCREEN COLORS", 240, 269,
        saveError ? colors.red : colors.minor, 1, 1);
 }
 

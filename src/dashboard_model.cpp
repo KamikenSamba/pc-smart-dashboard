@@ -10,11 +10,14 @@ constexpr uint32_t kDebounceMs = 45;
 constexpr uint32_t kHoldMs = 900;
 constexpr int kMaxRawMotion = 190;
 constexpr int kMinAxisSpan = 700;
-constexpr uint32_t kSettingsVersion = 0x50434401;
+constexpr uint32_t kLegacySettingsVersion = 0x50434401;
+constexpr uint32_t kSettingsVersion = 0x50434402;
 constexpr uint8_t kNightBit = 1;
 constexpr uint8_t kStartupBit = 2;
 constexpr uint8_t kCalibratedBit = 4;
 constexpr uint8_t kSwappedBit = 8;
+constexpr uint8_t kAutoOffBit = 16;
+constexpr uint8_t kAutoWakeBit = 32;
 
 bool drifted(Position from, Position to) {
   return std::abs(from.x - to.x) > kMaxRawMotion || std::abs(from.y - to.y) > kMaxRawMotion;
@@ -127,7 +130,7 @@ bool calibrate(const std::array<Position, 4>& p, Calibration& result) {
 
 Action hitTest(Screen screen, Position point, Gesture gesture) {
   if (gesture == Gesture::Hold) {
-    return screen == Screen::Settings && kSettingsButtons.back().contains(point)
+    return screen == Screen::Settings && kSettingsButtons[kResetSettingsIndex].contains(point)
                ? Action::ResetSettings : Action::None;
   }
   if (gesture != Gesture::Tap || screen == Screen::Calibrate) {
@@ -144,7 +147,8 @@ Action hitTest(Screen screen, Position point, Gesture gesture) {
   }
   if (screen == Screen::Settings) {
     constexpr Action settingActions[]{Action::Theme, Action::Dimmer, Action::Brighter,
-                                      Action::Night, Action::Startup, Action::Calibrate, Action::None};
+                                      Action::Night, Action::Startup, Action::Calibrate, Action::None,
+                                      Action::AutoOff, Action::AutoWake, Action::IdleTimeout};
     for (size_t i = 0; i < kSettingsButtons.size(); ++i) {
       if (kSettingsButtons[i].contains(point)) {
         return settingActions[i];
@@ -158,14 +162,18 @@ SettingsRecord encodeSettings(const Settings& s) {
   const bool calibrated = s.touch.valid();
   const uint8_t flags = (s.night ? kNightBit : 0) | (s.startup ? kStartupBit : 0) |
                         (calibrated ? kCalibratedBit : 0) |
-                        (calibrated && s.touch.swapped ? kSwappedBit : 0);
+                        (calibrated && s.touch.swapped ? kSwappedBit : 0) |
+                        (s.power.autoOff ? kAutoOffBit : 0) | (s.power.autoWake ? kAutoWakeBit : 0);
   const Calibration touch = calibrated ? s.touch : Calibration{};
   return {kSettingsVersion, touch.left, touch.right, touch.top, touch.bottom,
-          static_cast<uint8_t>(s.theme), s.brightness, flags, 0};
+          static_cast<uint8_t>(s.theme), s.brightness, flags, s.power.timeout};
 }
 
 Settings decodeSettings(const SettingsRecord& r) {
-  if (r.version != kSettingsVersion || r.reserved || r.flags > 15 ||
+  const bool legacy = r.version == kLegacySettingsVersion;
+  if ((!legacy && r.version != kSettingsVersion) ||
+      (legacy ? (r.timeout != 0 || r.flags > 15)
+              : (r.timeout >= display_power::kTimeoutSeconds.size() || r.flags > 63)) ||
       r.theme > static_cast<uint8_t>(Theme::Classic) || r.brightness < 20 ||
       r.brightness > 100 || r.brightness % 20 != 0) {
     return {};
@@ -182,6 +190,9 @@ Settings decodeSettings(const SettingsRecord& r) {
   result.brightness = r.brightness;
   result.night = r.flags & kNightBit;
   result.startup = r.flags & kStartupBit;
+  if (!legacy) {
+    result.power = {bool(r.flags & kAutoOffBit), bool(r.flags & kAutoWakeBit), r.timeout};
+  }
   return result;
 }
 
@@ -198,6 +209,11 @@ bool changeSetting(Settings& s, Action action) {
       break;
     case Action::Night: s.night = !s.night; break;
     case Action::Startup: s.startup = !s.startup; break;
+    case Action::AutoOff: s.power.autoOff = !s.power.autoOff; break;
+    case Action::AutoWake: s.power.autoWake = !s.power.autoWake; break;
+    case Action::IdleTimeout:
+      s.power.timeout = (s.power.timeout + 1) % display_power::kTimeoutSeconds.size();
+      break;
     case Action::ResetSettings: s = {}; break;
     default: return false;
   }

@@ -1,4 +1,5 @@
 import contextlib
+from contextlib import nullcontext
 import io
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from pc import monitor
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(monitor, "instance_guard", side_effect=nullcontext))
         scratch = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(scratch)
         self.path = self.root / "device.json"
