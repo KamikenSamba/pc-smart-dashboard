@@ -1,7 +1,7 @@
 import io
 import json
 import unittest
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
@@ -32,7 +32,8 @@ class MonitorTests(unittest.TestCase):
     def setUp(self):
         stack = self.enterContext(ExitStack())
         self.output = stack.enter_context(redirect_stdout(io.StringIO()))
-        self.open_port = stack.enter_context(patch.object(monitor.serial, "Serial"))
+        self.open_port = stack.enter_context(patch.object(monitor, "open_serial"))
+        stack.enter_context(patch.object(monitor, "instance_guard", side_effect=nullcontext))
         self.enumerate_ports = stack.enter_context(
             patch.object(monitor.list_ports, "comports")
         )
@@ -54,7 +55,7 @@ class MonitorTests(unittest.TestCase):
 
         self.run_manual()
 
-        self.open_port.assert_called_once_with("COM3", 115200, write_timeout=1)
+        self.open_port.assert_called_once_with("COM3")
         self.enumerate_ports.assert_not_called()
         self.assertEqual(self.cpu.call_args_list, [call(interval=1)] * 3)
         self.assertEqual(self.ram.call_count, 2)
@@ -232,7 +233,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.enumerate_ports.call_count, 3)
         self.assertEqual(
             self.open_port.call_args_list,
-            [call("COM3", 115200, write_timeout=1), call("COM7", 115200, write_timeout=1)],
+            [call("COM3"), call("COM7")],
         )
         self.assertEqual(initial.write.call_args_list[0], call(initial_message))
         self.assertEqual(self.sleep.call_args_list, [call(2)] * 4)
@@ -261,7 +262,7 @@ class MonitorTests(unittest.TestCase):
 
         self.assertEqual(self.enumerate_ports.call_count, 3)
         self.assertEqual(self.sleep.call_args_list, [call(2)] * 3)
-        self.open_port.assert_called_once_with("COM6", 115200, write_timeout=1)
+        self.open_port.assert_called_once_with("COM6")
         connection.write.assert_called_once_with(b'{"cpu": 15, "ram": 42.5}\n')
 
     def test_ambiguous_usb_identity_never_opens_a_port(self):
@@ -304,7 +305,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.enumerate_ports.call_count, 3)
         self.assertEqual(
             self.open_port.call_args_list,
-            [call("COM3", 115200, write_timeout=1), call("COM7", 115200, write_timeout=1)],
+            [call("COM3"), call("COM7")],
         )
         self.assertEqual(self.sleep.call_args_list, [call(2)] * 3)
         connection.write.assert_called_once()

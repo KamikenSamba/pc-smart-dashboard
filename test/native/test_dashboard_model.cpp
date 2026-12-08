@@ -47,8 +47,8 @@ int main() {
   assert(hitTest(Screen::Home, {180, 298}, Gesture::Tap) == Action::Status);
   assert(hitTest(Screen::Home, {299, 298}, Gesture::Tap) == Action::Shortcut);
   assert(hitTest(Screen::Status, {380, 222}, Gesture::Tap) == Action::ResetPeaks);
-  assert(hitTest(Screen::Settings, {360, 214}, Gesture::Tap) == Action::None);
-  assert(hitTest(Screen::Settings, {360, 214}, Gesture::Hold) == Action::ResetSettings);
+  assert(hitTest(Screen::Settings, {360, 153}, Gesture::Tap) == Action::None);
+  assert(hitTest(Screen::Settings, {360, 153}, Gesture::Hold) == Action::ResetSettings);
 
   Settings settings;
   settings.touch = touch;
@@ -59,6 +59,19 @@ int main() {
   const Settings decoded = decodeSettings(encodeSettings(settings));
   assert(decoded.theme == Theme::Racing && decoded.brightness == 80 && decoded.touch.swapped);
   assert(!decoded.startup && decoded.night && displayBrightness(decoded) == 35);
+  auto legacy = encodeSettings(settings);
+  legacy.version = 0x50434401;
+  legacy.flags &= 15;
+  legacy.timeout = 0;
+  const Settings upgraded = decodeSettings(legacy);
+  assert(upgraded.theme == Theme::Racing && upgraded.brightness == 80 && upgraded.touch.swapped);
+  assert(!upgraded.startup && upgraded.night);
+  assert(upgraded.power.autoOff && upgraded.power.autoWake && upgraded.power.seconds() == 10);
+  assert(changeSetting(settings, Action::AutoOff));
+  assert(changeSetting(settings, Action::AutoWake));
+  assert(changeSetting(settings, Action::IdleTimeout));
+  const Settings savedPower = decodeSettings(encodeSettings(settings));
+  assert(!savedPower.power.autoOff && !savedPower.power.autoWake && savedPower.power.seconds() == 30);
   auto bad = encodeSettings(settings);
   bad.brightness = 1;
   assert(decodeSettings(bad).brightness == 100 && !decodeSettings(bad).touch.valid());

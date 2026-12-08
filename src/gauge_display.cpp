@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
+#include <esp_system.h>
 #include <cstdio>
 #include <cstring>
 #ifdef DASHBOARD_DIAGNOSTICS
@@ -16,7 +17,6 @@
 namespace gauge_display {
 namespace {
 
-constexpr int kBacklightPin = 27;
 constexpr int kRotation = 1;
 constexpr int kCenterY = 129;
 constexpr int kOuterRadius = 90;
@@ -57,6 +57,7 @@ LinkStatus shownStatus = LinkStatus::Waiting;
 gauge::FramePacer framePacer;
 gauge::StartupSweep startup;
 dashboard::Settings settings;
+display_power::Controller power;
 dashboard::Palette colors;
 dashboard::Screen screen = dashboard::Screen::Home;
 dashboard::Screen calibrationReturn = dashboard::Screen::Home;
@@ -270,6 +271,23 @@ void repaint(uint32_t now, bool sweeping) {
   }
 }
 
+void applyPower(display_power::Transition transition, uint32_t now) {
+  switch (transition) {
+    case display_power::Transition::None:
+      return;
+    case display_power::Transition::Off:
+      digitalWrite(display_power::kBacklightPin, LOW);
+      dashboard::shortcuts.tick(screen, false, now);
+      break;
+    case display_power::Transition::On:
+      repaint(now, false);
+      digitalWrite(display_power::kBacklightPin, HIGH);
+      break;
+  }
+  touch = {};
+  shortcutInputReady = false;
+}
+
 void loadSettings() {
   canSave = preferences.begin("pcdash", false);
   saveError = !canSave;
@@ -302,7 +320,7 @@ void saveWhenQuiet(uint32_t now) {
   if (!saveError) {
     saved = next;
   }
-  if (wasError != saveError && screen == dashboard::Screen::Settings) {
+  if (power.lit() && wasError != saveError && screen == dashboard::Screen::Settings) {
     dashboard::drawSettingsPage(tft, colors, settings, kStartupEnabled, saveError);
   }
 }
@@ -375,7 +393,7 @@ void applyAction(dashboard::Action action, uint32_t now) {
 }
 
 void pollTouch(uint32_t now) {
-  if (screen == dashboard::Screen::Calibrate && now - calibrationAt >= kCalibrationTimeoutMs) {
+  if (power.lit() && screen == dashboard::Screen::Calibrate && now - calibrationAt >= kCalibrationTimeoutMs) {
     leaveCalibration(now);
   }
   if (now - lastTouchAt < kTouchPollMs) {
@@ -389,6 +407,12 @@ void pollTouch(uint32_t now) {
     tft.getTouchRaw(&x, &y);
   }
   const auto event = touch.sample({x > 15 && x < 4080 && y > 15 && y < 4080, {x, y}}, now);
+  if (!power.lit()) {
+    if (event.gesture == dashboard::Gesture::Hold) {
+      applyPower(power.manualWake(now), now);
+    }
+    return;
+  }
   if (event.gesture == dashboard::Gesture::None) {
     return;
   }
@@ -467,8 +491,8 @@ void updateDiagnostics(uint32_t now, uint32_t startedUs, bool drawn) {
 
 void begin() {
   loadSettings();
-  pinMode(kBacklightPin, OUTPUT);
-  digitalWrite(kBacklightPin, HIGH);
+  pinMode(display_power::kBacklightPin, OUTPUT);
+  digitalWrite(display_power::kBacklightPin, HIGH);
   tft.init();
   tft.setRotation(kRotation);
   cpu.centerX = tft.width() / 4;
@@ -478,7 +502,8 @@ void begin() {
   tile.setColorDepth(16);
   spriteReady = tile.createSprite(gauge::kTileWidth, gauge::kTileHeight) != nullptr;
 
-  const bool playIntro = kStartupEnabled && settings.startup;
+  power.begin(millis());
+  const bool playIntro = kStartupEnabled && settings.startup && esp_reset_reason() == ESP_RST_POWERON;
   repaint(millis(), playIntro);
   if (playIntro) {
     startup.start(millis());
@@ -486,6 +511,7 @@ void begin() {
 }
 
 void updateUsage(const UsageSample& sample, uint32_t now) {
+  power.received(now);
   if (!readings.hasSample) ageDirty = true;
   statusValuesDirty |= !readings.hasSample || readings.latest.cpu != sample.cpu ||
                        readings.latest.ram != sample.ram;
@@ -499,12 +525,18 @@ void updateUsage(const UsageSample& sample, uint32_t now) {
 
 void updateLinkStatus(LinkStatus status) {
   if (status != shownStatus) {
-    if (screen != dashboard::Screen::Calibrate) dashboard::drawLink(tft, colors, status);
+    if (power.lit() && screen != dashboard::Screen::Calibrate) dashboard::drawLink(tft, colors, status);
     shownStatus = status;
   }
 }
 
 void tick(uint32_t now) {
+  applyPower(power.tick(now, settings.power), now);
+  if (!power.lit()) {
+    pollTouch(now);
+    saveWhenQuiet(now);
+    return;
+  }
   auto& shortcuts = dashboard::shortcuts;
   shortcuts.tick(screen, shownStatus == LinkStatus::Connected, now);
   const bool shortcutScreen = screen == dashboard::Screen::Home || screen == dashboard::Screen::Shortcut;

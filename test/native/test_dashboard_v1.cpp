@@ -105,14 +105,18 @@ void testScreenFlow(bool failSave) {
 
   press({396, 299});
   assert(hasText("Sport"));
-  press({80, 78});
+  press({80, 63});
   assert(hasText("Racing"));
-  press({80, 78});
+  press({80, 63});
   assert(hasText("Classic"));
-  press({295, 78});
-  press({94, 143});
-  press({350, 146});
+  press({295, 63});
+  press({94, 108});
+  press({350, 108});
   assert(hasText("80%") && hasText("ON") && hasText("OFF NEXT BOOT"));
+  press({94, 198});
+  press({350, 198});
+  press({240, 242});
+  assert(hasText("AUTO POWER OFF") && hasText("AUTO WAKE") && hasText("30 s"));
   assert(simulatedNvsWrites == 1);  // Changes are coalesced until quiet.
   simulatedNvsWritable = !failSave;
   advance(1300);
@@ -127,9 +131,11 @@ void testScreenFlow(bool failSave) {
   const auto settings = savedSettings();
   assert(settings.theme == dashboard::Theme::Classic && settings.night && !settings.startup);
 
-  press({360, 215});
+  assert(!settings.power.autoOff && !settings.power.autoWake && settings.power.seconds() == 30);
+
+  press({360, 153});
   assert(!hasText("HOME"));  // A tap must not reset settings.
-  press({360, 215}, 1000);
+  press({360, 153}, 1000);
   assert(hasText("HOME"));
   advance(1300);
   const auto reset = savedSettings();

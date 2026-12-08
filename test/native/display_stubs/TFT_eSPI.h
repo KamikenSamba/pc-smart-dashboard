@@ -16,9 +16,14 @@ constexpr int ML_DATUM = 3;
 constexpr int PSRAM_ENABLE = 3;
 constexpr int OUTPUT = 1;
 constexpr int HIGH = 1;
+constexpr int LOW = 0;
+inline int simulatedBacklight = -1;
 
 inline void pinMode(int pin, int mode) { assert(pin == 27 && mode == OUTPUT); }
-inline void digitalWrite(int pin, int level) { assert(pin == 27 && level == HIGH); }
+inline void digitalWrite(int pin, int level) {
+  assert(pin == 27 && (level == HIGH || level == LOW));
+  simulatedBacklight = level;
+}
 
 class String {
  public:
