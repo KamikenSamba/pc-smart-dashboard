@@ -2,32 +2,9 @@
 
 #include <cassert>
 #include <cstdio>
-#include <initializer_list>
 #include <limits>
 
 namespace {
-
-void checksSweepAndPatchBounds() {
-  const auto zero = gauge::needleAt(0).tip;
-  const auto mid = gauge::needleAt(50).tip;
-  const auto full = gauge::needleAt(100).tip;
-  assert(zero.x < 0 && zero.y > 0);
-  assert(mid.x == 0 && mid.y < 0);
-  assert(full.x > 0 && full.y > 0);
-
-  for (int step = 0; step <= 10000; ++step) {
-    const auto area = gauge::needleAt(step / 100.0f).bounds();
-    const int right = area.left + area.width - 1;
-    const int bottom = area.top + area.height - 1;
-    assert(area.left >= gauge::kTileLeft && right < gauge::kTileLeft + gauge::kTileWidth);
-    assert(area.top >= gauge::kTileTop && bottom < gauge::kTileTop + gauge::kTileHeight);
-    for (int x : {area.left, right}) {
-      for (int y : {area.top, bottom}) {
-        assert(x * x + y * y < gauge::kCoreRadius * gauge::kCoreRadius);
-      }
-    }
-  }
-}
 
 void reachesTargetsAndRetargetsWithoutJumping() {
   gauge::NeedleMotion motion;
@@ -84,9 +61,8 @@ void completesTheStartupSweepAcrossMillisWrap() {
 }  // namespace
 
 int main() {
-  checksSweepAndPatchBounds();
   reachesTargetsAndRetargetsWithoutJumping();
   handlesCounterWrapAndDropsMissedFrames();
   completesTheStartupSweepAcrossMillisWrap();
-  std::puts("Gauge motion: 4 test groups passed");
+  std::puts("Gauge motion: 3 test groups passed");
 }

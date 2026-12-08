@@ -59,6 +59,7 @@ struct DrawCall {
   int height;
   uint16_t color;
   std::string text{};
+  int datum = MC_DATUM;
 };
 
 inline std::vector<DrawCall> drawCalls;
@@ -71,9 +72,12 @@ class TFT_eSPI {
   void setRotation(int rotation) { assert(rotation == 1); }
   void setTextColor(uint16_t color) { assert(color == TFT_WHITE); textColor_ = color; }
   void setTextColor(uint16_t color, uint16_t) { textColor_ = color; }
-  void setTextDatum(int datum) { assert(datum == MC_DATUM || datum == ML_DATUM); }
+  void setTextDatum(int datum) {
+    assert(datum == MC_DATUM || datum == ML_DATUM);
+    textDatum_ = datum;
+  }
   void setTextSize(int scale) {
-    assert(scale >= 1 && scale <= 3);
+    assert(scale >= 1 && scale <= 5);
     textSize_ = scale;
   }
   int textWidth(const char* text, int font) const {
@@ -121,7 +125,7 @@ class TFT_eSPI {
   void drawString(const char* text, int x, int y, int font) {
     assert(font == 1 || font == 2);
     drawCalls.push_back({DrawKind::Text, x, y, textWidth(text, font), (font == 2 ? 16 : 8) * textSize_,
-                         textColor_, text});
+                         textColor_, text, textDatum_});
   }
   void drawString(const String& text, int x, int y, int font) {
     drawString(text.c_str(), x, y, font);
@@ -129,6 +133,7 @@ class TFT_eSPI {
 
  private:
   uint16_t textColor_ = TFT_WHITE;
+  int textDatum_ = MC_DATUM;
   int textSize_ = 1;
 };
 

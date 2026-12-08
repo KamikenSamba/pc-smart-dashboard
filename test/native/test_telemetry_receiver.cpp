@@ -62,6 +62,35 @@ void rejectsInvalidFramesWithoutUpdatingEitherValue() {
   checkSample(receiver, 7, 19);
 }
 
+void treatsExtendedFieldsIndependentlyOfTheMandatorySample() {
+  TelemetryReceiver receiver(0);
+  assert(receive(receiver, kValid, 100) == 1);
+  assert(!receiver.latest().gpu && !receiver.latest().gpuTemp && !receiver.latest().vram &&
+         !receiver.latest().cpuTemp);
+  assert(receive(receiver, "{\"cpu\":3,\"ram\":5,\"gpu\":0,\"gpu_temp\":42.5,"
+                           "\"vram_used\":2048,\"vram_total\":8192,\"cpu_temp\":67.25}\n", 200) == 1);
+  checkSample(receiver, 3, 5);
+  assert(receiver.latest().gpu == 0 && receiver.latest().gpuTemp == 42.5 &&
+         receiver.latest().cpuTemp == 67.25);
+  assert(receiver.latest().vram && receiver.latest().vram->usedMiB == 2048 &&
+         receiver.latest().vram->totalMiB == 8192);
+
+  assert(receive(receiver, "{\"cpu\":5,\"ram\":8,\"gpu\":true,\"gpu_temp\":151,"
+                           "\"vram_used\":9,\"vram_total\":8,\"cpu_temp\":\"68\"}\n", 400) == 1);
+  assert(receiver.status() == LinkStatus::Connected);
+  checkSample(receiver, 5, 8);
+  assert(!receiver.latest().gpu && !receiver.latest().gpuTemp && !receiver.latest().vram &&
+         !receiver.latest().cpuTemp);
+  receiver.updateTimeout(5399);
+  assert(receiver.status() == LinkStatus::Connected);
+  assert(receive(receiver, "{\"cpu\":-1,\"ram\":8,\"gpu\":7}\n", 5399) == 0);
+  receiver.updateTimeout(5400);
+  assert(receiver.status() == LinkStatus::NoSignal);
+  assert(receive(receiver, "{\"cpu\":8,\"ram\":10,\"gpu\":100,\"vram_used\":0.5,"
+                           "\"vram_total\":8192}\n", 5401) == 1);
+  assert(receiver.latest().gpu == 100 && !receiver.latest().vram);
+}
+
 void waitsForTheDelimiterAndAcceptsSeveralFrames() {
   TelemetryReceiver receiver(0);
   assert(receive(receiver, "{\"cpu\":25.5,", 100) == 0);
@@ -142,10 +171,11 @@ void timeoutStillWorksWhenMillisWraps() {
 int main() {
   acceptsIntegersDecimalsBoundariesAndCrLf();
   rejectsInvalidFramesWithoutUpdatingEitherValue();
+  treatsExtendedFieldsIndependentlyOfTheMandatorySample();
   waitsForTheDelimiterAndAcceptsSeveralFrames();
   dropsOversizedAndBinaryLinesUntilTheNextDelimiter();
   goesOfflineWhenNoValidDataHasArrivedSinceStartup();
   invalidDataDoesNotRefreshTheValidSampleTimer();
   timeoutStillWorksWhenMillisWraps();
-  std::puts("Telemetry receiver: 7 test groups passed");
+  std::puts("Telemetry receiver: 8 test groups passed");
 }

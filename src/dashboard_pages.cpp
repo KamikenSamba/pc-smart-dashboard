@@ -102,14 +102,17 @@ void drawShortcutIcon(TFT_eSPI& tft, uint8_t icon, int x, int y, uint16_t color)
   }
 }
 
-void percent(TFT_eSPI& tft, const Palette& colors, int x, int y, float value, bool show,
+constexpr int statusCardLeft(int index) { return 12 + 154 * index; }
+
+void percent(TFT_eSPI& tft, const Palette& colors, Area area, std::optional<float> value,
              uint16_t color, int scale) {
-  char label[12] = "--%";
-  if (show) {
-    std::snprintf(label, sizeof(label), "%u%%", static_cast<unsigned>(value + 0.5f));
+  char label[12] = "N/A";
+  if (value) {
+    std::snprintf(label, sizeof(label), "%.0f%%", static_cast<double>(*value));
   }
-  tft.fillRect(x - 65, y - 20, 130, 40, colors.face);
-  text(tft, label, x, y, color, scale, 2, MC_DATUM, colors.face);
+  tft.fillRect(area.x, area.y, area.width, area.height, colors.face);
+  text(tft, label, area.x + area.width / 2, area.y + area.height / 2,
+       color, scale, 2, MC_DATUM, colors.face);
 }
 
 }  // namespace
@@ -133,7 +136,7 @@ Palette makePalette(const Settings& settings) {
 }
 
 void drawHeader(TFT_eSPI& tft, Screen screen, const Palette& colors, bool sweeping) {
-  const char* title = sweeping ? "PC SMART DASHBOARD" : "HOME";
+  const char* title = sweeping ? "PC SMART DASHBOARD" : "GPU LOAD";
   if (screen == Screen::Status) title = "STATUS";
   if (screen == Screen::Shortcut) title = "SHORTCUT";
   if (screen == Screen::Settings) title = "SETTINGS";
@@ -143,7 +146,9 @@ void drawHeader(TFT_eSPI& tft, Screen screen, const Palette& colors, bool sweepi
   tft.setTextSize(kTitleSize);
   const int availableWidth = kHeaderLink.x - kTitleX - kTitleRightPadding;
   const int size = tft.textWidth(title, kTitleFont) <= availableWidth ? kTitleSize : 1;
-  text(tft, title, kTitleX, kTitleCenterY, sweeping ? colors.title : colors.white, size, kTitleFont, ML_DATUM);
+  text(tft, title, kTitleX, kTitleCenterY,
+       screen == Screen::Home ? colors.title : colors.white, size, kTitleFont, ML_DATUM);
+  if (screen == Screen::Home) return;
   tft.drawFastHLine(18, kHeaderDividerY, 444, colors.trim);
   tft.drawFastHLine(18, kHeaderDividerY, 46, colors.cpu);
   tft.drawFastHLine(416, kHeaderDividerY, 46, colors.ram);
@@ -166,14 +171,14 @@ void drawTabs(TFT_eSPI& tft, const Palette& colors, Screen screen) {
 }
 
 void drawStatusPage(TFT_eSPI& tft, const Palette& colors) {
-  const uint16_t accents[]{colors.cpu, colors.ram};
-  const char* labels[]{"CPU", "RAM"};
-  for (int i = 0; i < 2; ++i) {
-    const int left = 12 + 234 * i;
-    tft.fillRect(left, 50, 222, 124, colors.face);
-    tft.drawRect(left, 50, 222, 124, colors.trim);
-    text(tft, labels[i], left + 111, 68, accents[i], 1, 2, MC_DATUM, colors.face);
-    text(tft, "PEAK", left + 39, 148, colors.minor, 1, 2, MC_DATUM, colors.face);
+  const uint16_t accents[]{colors.title, colors.cpu, colors.ram};
+  const char* labels[]{"GPU", "CPU", "RAM"};
+  for (int i = 0; i < 3; ++i) {
+    const int left = statusCardLeft(i);
+    tft.fillRect(left, 50, 148, 124, colors.face);
+    tft.drawRect(left, 50, 148, 124, colors.trim);
+    text(tft, labels[i], left + 74, 68, accents[i], 1, 2, MC_DATUM, colors.face);
+    text(tft, "PEAK", left + 36, 148, colors.minor, 1, 2, MC_DATUM, colors.face);
   }
   text(tft, "LAST VALID SAMPLE", 15, 185, colors.minor, 1, 2, ML_DATUM);
   char version[24];
@@ -183,10 +188,19 @@ void drawStatusPage(TFT_eSPI& tft, const Palette& colors) {
 }
 
 void drawStatusValues(TFT_eSPI& tft, const Palette& colors, const Readings& readings) {
-  percent(tft, colors, 123, 107, readings.latest.cpu, readings.hasSample, colors.cpu, 2);
-  percent(tft, colors, 357, 107, readings.latest.ram, readings.hasSample, colors.ram, 2);
-  percent(tft, colors, 153, 148, readings.peak.cpu, readings.hasSample, colors.white, 1);
-  percent(tft, colors, 387, 148, readings.peak.ram, readings.hasSample, colors.white, 1);
+  const auto available = [&](float value) -> std::optional<float> {
+    return readings.hasSample ? std::optional<float>(value) : std::nullopt;
+  };
+  const std::optional<float> current[]{readings.latest.gpu, available(readings.latest.cpu),
+                                      available(readings.latest.ram)};
+  const std::optional<float> peaks[]{readings.peak.gpu, available(readings.peak.cpu),
+                                    available(readings.peak.ram)};
+  const uint16_t accents[]{colors.title, colors.cpu, colors.ram};
+  for (int i = 0; i < 3; ++i) {
+    const int left = statusCardLeft(i);
+    percent(tft, colors, {left + 9, 87, 130, 40}, current[i], accents[i], 2);
+    percent(tft, colors, {left + 72, 135, 66, 26}, peaks[i], colors.white, 1);
+  }
 }
 
 void drawSampleAge(TFT_eSPI& tft, const Palette& colors, bool hasSample, uint32_t seconds) {

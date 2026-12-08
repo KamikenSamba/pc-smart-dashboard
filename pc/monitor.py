@@ -16,9 +16,11 @@ import serial
 from serial.tools import list_ports
 
 if __package__:
+    from .hardware_sensors import HardwareSensors
     from .shortcut_link import ActionWorker, run_duplex
     from .shortcuts import read_shortcuts
 else:
+    from hardware_sensors import HardwareSensors
     from shortcut_link import ActionWorker, run_duplex
     from shortcuts import read_shortcuts
 
@@ -49,13 +51,16 @@ def find_usb_port(vid, pid, identity_field, identity):
     return matches[0]
 
 
-def sample_frame(interval):
+def sample_frame(interval, sensors=None):
     try:
         cpu_usage = psutil.cpu_percent(interval=interval)
         ram_usage = psutil.virtual_memory().percent
     except (psutil.Error, OSError) as error:
         raise RuntimeError("CPU・RAM使用率を取得できません") from error
-    return (json.dumps({"cpu": cpu_usage, "ram": ram_usage}) + "\n").encode("ascii")
+    values = {"cpu": cpu_usage, "ram": ram_usage}
+    if sensors is not None:
+        values.update(sensors.snapshot())
+    return (json.dumps(values) + "\n").encode("ascii")
 
 
 def open_serial(port):
@@ -98,39 +103,43 @@ def instance_guard():
 
 
 def run_monitor(resolve_port, shortcuts=None):
-    worker = ActionWorker() if shortcuts is not None else None
     try:
-        while True:
-            try:
-                # Windows can assign a different COM number when USB reconnects.
-                port = resolve_port()
-                with open_serial(port) as ser:
-                    print(f"シリアル接続: {port}")
-                    LOGGER.info("シリアル接続: %s", port)
-                    # Allow devices that reset during enumeration to finish booting.
-                    time.sleep(STARTUP_DELAY)
-
-                    if worker is not None:
-                        run_duplex(ser, shortcuts, worker, partial(sample_frame, None), LOGGER)
-                        continue
-
-                    while True:
-                        message = sample_frame(1)
-                        if ser.write(message) != len(message):
-                            raise serial.SerialException("送信データが不完全です")
-                        # write() sends the data; flush() can block indefinitely
-                        # on some drivers even when write_timeout is configured.
-                        print(message.decode("utf-8").strip())
-
-            except (serial.SerialException, OSError) as error:
-                print(f"シリアル通信エラー: {error}")
-                print(f"{RECONNECT_INTERVAL}秒後に再接続します")
-                LOGGER.warning("シリアル通信エラー: %s。%s秒後に再接続", error, RECONNECT_INTERVAL)
-                time.sleep(RECONNECT_INTERVAL)
-
+        with HardwareSensors() as sensors:
+            stream_usage(resolve_port, shortcuts, sensors)
     except KeyboardInterrupt:
         print("モニタリングを終了しました")
         LOGGER.info("Ctrl+Cで監視終了")
+
+
+def stream_usage(resolve_port, shortcuts, sensors):
+    worker = ActionWorker() if shortcuts is not None else None
+    while True:
+        try:
+            # Windows can assign a different COM number when USB reconnects.
+            port = resolve_port()
+            with open_serial(port) as ser:
+                print(f"シリアル接続: {port}")
+                LOGGER.info("シリアル接続: %s", port)
+                # Allow devices that reset during enumeration to finish booting.
+                time.sleep(STARTUP_DELAY)
+
+                if worker is not None:
+                    run_duplex(ser, shortcuts, worker, partial(sample_frame, None, sensors), LOGGER)
+                    continue
+
+                while True:
+                    message = sample_frame(1, sensors)
+                    if ser.write(message) != len(message):
+                        raise serial.SerialException("送信データが不完全です")
+                    # write() sends the data; flush() can block indefinitely
+                    # on some drivers even when write_timeout is configured.
+                    print(message.decode("utf-8").strip())
+
+        except (serial.SerialException, OSError) as error:
+            print(f"シリアル通信エラー: {error}")
+            print(f"{RECONNECT_INTERVAL}秒後に再接続します")
+            LOGGER.warning("シリアル通信エラー: %s。%s秒後に再接続", error, RECONNECT_INTERVAL)
+            time.sleep(RECONNECT_INTERVAL)
 
 
 def port_resolver(settings):

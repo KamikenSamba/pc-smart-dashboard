@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 enum class LinkStatus {
   Waiting,
@@ -12,9 +13,18 @@ enum class LinkStatus {
   NoSignal,
 };
 
+struct VramUsage {
+  uint32_t usedMiB;
+  uint32_t totalMiB;
+};
+
 struct UsageSample {
   float cpu = 0;
   float ram = 0;
+  std::optional<float> gpu{};
+  std::optional<float> gpuTemp{};
+  std::optional<VramUsage> vram{};
+  std::optional<float> cpuTemp{};
 };
 
 class TelemetryReceiver {

@@ -4,45 +4,11 @@
 
 namespace gauge {
 
-constexpr int kArcStart = 50;
-constexpr int kArcSweep = 260;
 constexpr int kRedZone = 80;
-constexpr int kHubRadius = 8;
-constexpr int kCoreRadius = 64;
-constexpr int kTileLeft = -64;
-constexpr int kTileTop = -64;
-constexpr int kTileWidth = 129;
-constexpr int kTileHeight = 108;
 constexpr int kTargetFps = 30;
 constexpr uint32_t kFrameIntervalUs = 1000000 / kTargetFps;
 constexpr uint32_t kTransitionMs = 500;
 constexpr uint32_t kStartupLegMs = 750;
-
-struct Point {
-  int x;
-  int y;
-  bool operator==(const Point& other) const { return x == other.x && y == other.y; }
-};
-
-struct Bounds {
-  int left;
-  int top;
-  int width;
-  int height;
-};
-
-struct Needle {
-  Point tip;
-  Point left;
-  Point right;
-  Bounds bounds() const;
-  bool operator==(const Needle& other) const {
-    return tip == other.tip && left == other.left && right == other.right;
-  }
-};
-
-Point polarPoint(float percent, int radius);
-Needle needleAt(float percent);
 
 class NeedleMotion {
  public:

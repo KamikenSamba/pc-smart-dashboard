@@ -47,6 +47,23 @@ class ConfigTests(unittest.TestCase):
                     path.write_text(json.dumps(dict(layout, **change)), encoding="utf-8")
                     shortcuts.read_shortcuts(path)
 
+    def test_discord_home_defaults_preserve_explicit_order_and_empty_slots(self):
+        sample = Path("pc/shortcuts.discord.example.json")
+        expected = ("discord_mic", "discord_deafen", "discord_vol_down", "discord_vol_up")
+        self.assertEqual(shortcuts.read_shortcuts(sample).home, expected)
+        source = json.loads(sample.read_text(encoding="utf-8"))
+        del source["home"]
+        with tempfile.TemporaryDirectory() as dir_:
+            path = Path(dir_) / "shortcuts.json"
+            path.write_text(json.dumps(source), encoding="utf-8")
+            self.assertEqual(shortcuts.read_shortcuts(path).home, expected)
+            source["pages"][0][2] = None  # This profile has no Deafen action.
+            path.write_text(json.dumps(source), encoding="utf-8")
+            self.assertEqual(shortcuts.read_shortcuts(path).home, (expected[0], None, *expected[2:]))
+            for home in ([], [expected[-1], None, expected[0]]):
+                path.write_text(json.dumps(dict(source, home=home)), encoding="utf-8")
+                self.assertEqual(shortcuts.read_shortcuts(path).home, tuple(home))
+
     def test_invalid_actions_and_paths(self):
         for value in (
             {"type": "shell", "text": "hello"},

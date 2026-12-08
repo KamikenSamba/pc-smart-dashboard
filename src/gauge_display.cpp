@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <TFT_eSPI.h>
 #include <esp_system.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #ifdef DASHBOARD_DIAGNOSTICS
@@ -18,13 +19,23 @@ namespace gauge_display {
 namespace {
 
 constexpr int kRotation = 1;
-constexpr int kCenterY = 129;
-constexpr int kOuterRadius = 90;
-constexpr int kReadoutTop = 171;
-constexpr int kReadoutWidth = 80;
-constexpr int kReadoutHeight = 28;
-static_assert(kCenterY - kOuterRadius > 35);
-static_assert(kCenterY + kOuterRadius < dashboard::homeShortcutArea(0).y);
+constexpr dashboard::Area kGpuValue{18, 40, 152, 48};
+constexpr int kRailLeft = 20;
+constexpr int kRailTop = 93;
+constexpr int kRailHeight = 35;
+constexpr int kSegmentCount = 20;
+constexpr int kSegmentPitch = 22;
+constexpr int kSegmentWidth = 19;
+constexpr int kRailWidth = kSegmentCount * kSegmentPitch;
+constexpr std::array<dashboard::Area, 5> kHomeCards{{
+    {200, 41, 110, 44}, {318, 41, 154, 44}, {8, 158, 152, 56},
+    {164, 158, 152, 56}, {320, 158, 152, 56}}};
+static_assert(kGpuValue.y >= 35 && kGpuValue.y + kGpuValue.height < kRailTop);
+static_assert(kGpuValue.x + kGpuValue.width < kHomeCards.front().x);
+static_assert(kHomeCards[1].y + kHomeCards[1].height < kRailTop);
+static_assert(kRailLeft + kRailWidth < dashboard::kWidth);
+static_assert(kHomeCards.back().x + kHomeCards.back().width <= dashboard::kWidth);
+static_assert(kHomeCards.back().y + kHomeCards.back().height < dashboard::homeShortcutArea(0).y);
 static_assert(dashboard::homeShortcutArea(0).y + dashboard::homeShortcutArea(0).height < dashboard::kNavTop);
 constexpr uint16_t kBackground = TFT_BLACK;
 constexpr uint32_t kTouchPollMs = 22;
@@ -37,22 +48,14 @@ constexpr bool kStartupEnabled = false;
 constexpr bool kStartupEnabled = true;
 #endif
 
-struct Meter {
-  const char* label;
-  uint16_t accent;
-  int centerX = 0;
-  gauge::NeedleMotion motion{};
-  gauge::Needle previous{};
-  float needlePosition = 0;
-  float sampledUsage = 0;
-  int shownValue = -1;
-};
-
 TFT_eSPI tft;
 TFT_eSprite tile(&tft);
 bool spriteReady = false;
-Meter cpu{"CPU", 0};
-Meter ram{"RAM", 0};
+gauge::NeedleMotion gpuMotion;
+int filledPixels = 0;
+float shownPosition = 0;
+std::array<std::array<char, 25>, 6> shownReadouts{};
+bool homeValuesDirty = true;
 LinkStatus shownStatus = LinkStatus::Waiting;
 gauge::FramePacer framePacer;
 gauge::StartupSweep startup;
@@ -87,134 +90,129 @@ void centeredText(Surface& surface, const char* label, int x, int y,
   surface.drawString(label, x, y, font);
 }
 
-void drawFace(const Meter& meter) {
-  const int x = meter.centerX;
-  tft.fillCircle(x, kCenterY, kOuterRadius, colors.face);
-  tft.drawCircle(x, kCenterY, kOuterRadius, colors.rim);
-  tft.drawCircle(x, kCenterY, kOuterRadius - 3, colors.trim);
-  constexpr int kRedStart = gauge::kArcStart + gauge::kArcSweep * gauge::kRedZone / 100;
-  tft.drawArc(x, kCenterY, 85, 83, gauge::kArcStart, kRedStart, meter.accent, colors.face);
-  tft.drawArc(x, kCenterY, 85, 83, kRedStart,
-              gauge::kArcStart + gauge::kArcSweep, colors.red, colors.face);
-
-  for (int percent = 0; percent <= 100; percent += 2) {
-    const bool major = percent % 20 == 0;
-    const bool middle = percent % 10 == 0;
-    const auto outer = gauge::polarPoint(percent, 81);
-    const auto inner = gauge::polarPoint(percent, major ? 75 : (middle ? 77 : 79));
-    const bool redZone = percent >= gauge::kRedZone;
-    const uint16_t tick = redZone ? (major ? colors.red : colors.redMinor) : (major ? colors.white : colors.minor);
-    tft.drawLine(x + inner.x, kCenterY + inner.y, x + outer.x, kCenterY + outer.y, tick);
-    if (major) {
-      const auto labelPoint = gauge::polarPoint(percent, 69);
-      char label[4];
-      std::snprintf(label, sizeof(label), "%d", percent);
-      // Transparent glyph background keeps the radial tick ends intact.
-      centeredText(tft, label, x + labelPoint.x, kCenterY + labelPoint.y, tick, tick, 1);
-    }
-  }
-
-  tft.drawRect(x - kReadoutWidth / 2 - 1, kReadoutTop - 1,
-               kReadoutWidth + 2, kReadoutHeight + 2, colors.trim);
-  centeredText(tft, meter.label, x, 208, meter.accent, colors.face, 2);
-}
-
-template <typename Surface>
-void drawTriangle(Surface& surface, const gauge::Needle& needle, int x, int y, uint16_t color) {
-  surface.fillTriangle(x + needle.tip.x, y + needle.tip.y,
-                       x + needle.left.x, y + needle.left.y,
-                       x + needle.right.x, y + needle.right.y, color);
-}
-
-template <typename Surface>
-void drawNeedle(Surface& surface, const gauge::Needle& needle, int x, int y, uint16_t accent) {
-  drawTriangle(surface, needle, x, y, accent);
-  surface.drawLine(x, y, x + needle.tip.x, y + needle.tip.y, colors.white);
-  surface.fillCircle(x, y, gauge::kHubRadius, colors.trim);
-  surface.drawCircle(x, y, gauge::kHubRadius, accent);
-  surface.fillCircle(x, y, 3, colors.white);
-}
-
-void clearTile(const gauge::Bounds& area) {
-  tile.fillRect(area.left - gauge::kTileLeft, area.top - gauge::kTileTop,
-                area.width, area.height, colors.face);
-}
-
-void pushNeedlePatch(const Meter& meter, const gauge::Bounds& area) {
-  tile.pushSprite(meter.centerX + area.left, kCenterY + area.top,
-                  area.left - gauge::kTileLeft, area.top - gauge::kTileTop,
-                  area.width, area.height);
-}
-
-void moveNeedle(Meter& meter, const gauge::Needle& next) {
-  if (spriteReady) {
-    // Each patch fits within the plain face, even when the angular jump is large.
-    const auto previous = meter.previous.bounds();
-    const auto current = next.bounds();
-    clearTile(previous);
-    clearTile(current);
-    drawNeedle(tile, next, -gauge::kTileLeft, -gauge::kTileTop, meter.accent);
-    tft.startWrite();
-    pushNeedlePatch(meter, previous);
-    pushNeedlePatch(meter, current);
-    tft.endWrite();
-  } else {
-    tft.startWrite();
-    drawTriangle(tft, meter.previous, meter.centerX, kCenterY, colors.face);
-    // Erase the center line as well, including its rounded endpoint.
-    tft.drawLine(meter.centerX, kCenterY, meter.centerX + meter.previous.tip.x,
-                 kCenterY + meter.previous.tip.y, colors.face);
-    drawNeedle(tft, next, meter.centerX, kCenterY, meter.accent);
-    tft.endWrite();
-  }
-  meter.previous = next;
-}
-
-void drawValue(Meter& meter, int value) {
-  char text[12];
-  std::snprintf(text, sizeof(text), "%u%%", static_cast<unsigned>(value));
-  const int x = meter.centerX - kReadoutWidth / 2;
-  if (spriteReady) {
-    tile.fillRect(0, 0, kReadoutWidth, kReadoutHeight, kBackground);
-    centeredText(tile, text, kReadoutWidth / 2, kReadoutHeight / 2,
-                 colors.white, kBackground, 1, 3);
-    tile.pushSprite(x, kReadoutTop, 0, 0, kReadoutWidth, kReadoutHeight);
-  } else {
-    tft.fillRect(x, kReadoutTop, kReadoutWidth, kReadoutHeight, kBackground);
-    centeredText(tft, text, meter.centerX, kReadoutTop + kReadoutHeight / 2,
-                 colors.white, kBackground, 1, 3);
-  }
-  meter.shownValue = value;
+uint16_t gaugeAccent() {
+  return settings.theme == dashboard::Theme::Racing ? colors.ram : colors.cpu;
 }
 
 void followTelemetry(uint32_t now) {
-  cpu.motion.setTarget(cpu.sampledUsage, now);
-  ram.motion.setTarget(ram.sampledUsage, now);
+  gpuMotion.setTarget(readings.latest.gpu.value_or(0), now);
 }
 
-bool updateMeter(Meter& meter, float position) {
+bool drawRail(float position) {
+  const int target = static_cast<int>(position * kRailWidth / 100.0f + 0.5f);
+  if (target == filledPixels) return false;
+  const int lower = std::min(target, filledPixels);
+  const int upper = std::max(target, filledPixels);
+  const bool growing = target > filledPixels;
   bool redrawn = false;
-  if (position != meter.needlePosition) {
-    meter.needlePosition = position;
-    const auto next = gauge::needleAt(position);
-    if (!(next == meter.previous)) {
-      moveNeedle(meter, next);
-      redrawn = true;
-    }
-  }
-  const int value = static_cast<int>(meter.sampledUsage + 0.5f);
-  if (value != meter.shownValue) {
-    drawValue(meter, value);
+  tft.startWrite();
+  for (int segment = lower / kSegmentPitch; segment < kSegmentCount; ++segment) {
+    const int left = segment * kSegmentPitch;
+    if (left >= upper) break;
+    const int start = std::max(left, lower);
+    const int end = std::min(left + kSegmentWidth, upper);
+    if (start >= end) continue;
+    const bool hot = segment * 100 >= gauge::kRedZone * kSegmentCount;
+    const auto color = growing ? (hot ? colors.red : gaugeAccent()) : colors.face;
+    tft.fillRect(kRailLeft + start, kRailTop, end - start, kRailHeight, color);
     redrawn = true;
   }
+  tft.endWrite();
+  filledPixels = target;
   return redrawn;
 }
 
-void drawMeterScreen(Meter& meter) {
-  drawFace(meter);
-  meter.previous = gauge::needleAt(meter.needlePosition);
-  drawNeedle(tft, meter.previous, meter.centerX, kCenterY, meter.accent);
-  drawValue(meter, static_cast<int>(meter.sampledUsage + 0.5f));
+void drawHomeFace() {
+  tft.drawLine(9, 112, kRailLeft - 3, kRailTop - 3, colors.rim);
+  tft.drawFastHLine(kRailLeft - 3, kRailTop - 3, kRailWidth + 6, colors.rim);
+  tft.drawFastHLine(kRailLeft - 3, kRailTop + kRailHeight + 2, kRailWidth + 6, colors.trim);
+  tft.drawLine(kRailLeft + kRailWidth + 3, kRailTop - 3,
+               dashboard::kWidth - 10, kRailTop + kRailHeight - 4, colors.rim);
+  for (int segment = 0; segment < kSegmentCount; ++segment) {
+    tft.fillRect(kRailLeft + segment * kSegmentPitch, kRailTop,
+                 kSegmentWidth, kRailHeight, colors.face);
+  }
+  filledPixels = 0;
+
+  for (int percent = 0; percent <= 100; percent += 5) {
+    const int x = kRailLeft + percent * kRailWidth / 100;
+    const bool major = percent % 20 == 0;
+    const bool hot = percent >= gauge::kRedZone;
+    const auto color = hot ? colors.redMinor : colors.minor;
+    tft.drawLine(x, 132, x, major ? 139 : 135, color);
+    if (major) {
+      char label[5];
+      std::snprintf(label, sizeof(label), "%d", percent);
+      centeredText(tft, label, x, 148, hot ? colors.red : colors.white, kBackground, 1);
+    }
+  }
+
+  constexpr const char* labels[]{"GPU TEMP", "VRAM", "CPU", "CPU TEMP", "RAM"};
+  for (size_t i = 0; i < kHomeCards.size(); ++i) {
+    const auto card = kHomeCards[i];
+    tft.fillRect(card.x, card.y, card.width, card.height, colors.face);
+    tft.drawRect(card.x, card.y, card.width, card.height, colors.trim);
+    centeredText(tft, labels[i], card.x + card.width / 2, card.y + card.height / 4,
+                 colors.minor, colors.face, 1);
+  }
+  shownReadouts = {};
+  homeValuesDirty = true;
+}
+
+void drawReadout(const dashboard::Area& area, const char* text, uint16_t color,
+                 uint16_t background, int scale) {
+  if (spriteReady) {
+    tile.fillRect(0, 0, area.width, area.height, background);
+    centeredText(tile, text, area.width / 2, area.height / 2, color, background, 1, scale);
+    tile.pushSprite(area.x, area.y, 0, 0, area.width, area.height);
+  } else {
+    tft.fillRect(area.x, area.y, area.width, area.height, background);
+    centeredText(tft, text, area.x + area.width / 2, area.y + area.height / 2,
+                 color, background, 1, scale);
+  }
+}
+
+bool updateReadout(size_t index, const dashboard::Area& area, const char* text,
+                   uint16_t color, uint16_t background, int scale) {
+  auto& previous = shownReadouts[index];
+  if (std::strcmp(previous.data(), text) == 0) return false;
+  drawReadout(area, text, color, background, scale);
+  std::snprintf(previous.data(), previous.size(), "%s", text);
+  return true;
+}
+
+void formatMetric(char (&output)[25], std::optional<float> value, const char* unit) {
+  if (value) std::snprintf(output, sizeof(output), "%.0f%s", static_cast<double>(*value), unit);
+  else std::strcpy(output, "N/A");
+}
+
+bool updateHomeReadouts() {
+  if (!homeValuesDirty) return false;
+  homeValuesDirty = false;
+  const auto& sample = readings.latest;
+  char gpu[25];
+  formatMetric(gpu, sample.gpu, "%");
+  bool drawn = updateReadout(0, kGpuValue, gpu, colors.white, kBackground, 5);
+
+  char labels[5][25];
+  formatMetric(labels[0], sample.gpuTemp, " C");
+  if (sample.vram) {
+    std::snprintf(labels[1], sizeof(labels[1]), "%.1f/%.1f GiB",
+                  sample.vram->usedMiB / 1024.0, sample.vram->totalMiB / 1024.0);
+  } else {
+    std::strcpy(labels[1], "N/A");
+  }
+  formatMetric(labels[2], readings.hasSample ? std::optional<float>(sample.cpu) : std::nullopt, "%");
+  formatMetric(labels[3], sample.cpuTemp, " C");
+  formatMetric(labels[4], readings.hasSample ? std::optional<float>(sample.ram) : std::nullopt, "%");
+
+  for (size_t i = 0; i < kHomeCards.size(); ++i) {
+    const auto card = kHomeCards[i];
+    const dashboard::Area value{card.x + 2, card.y + card.height - 26, card.width - 4, 23};
+    const int scale = std::strlen(labels[i]) * 12 <= static_cast<size_t>(value.width) ? 2 : 1;
+    drawn |= updateReadout(i + 1, value, labels[i], colors.white, colors.face, scale);
+  }
+  return drawn;
 }
 
 void updateStatusPage(uint32_t now) {
@@ -245,8 +243,9 @@ void repaint(uint32_t now, bool sweeping) {
   dashboard::drawTabs(tft, colors, screen);
   switch (screen) {
     case dashboard::Screen::Home:
-      drawMeterScreen(cpu);
-      drawMeterScreen(ram);
+      drawHomeFace();
+      drawRail(shownPosition);
+      updateHomeReadouts();
       dashboard::drawShortcutView(tft, colors, settings, dashboard::shortcuts, screen, dashboard::kHomeAll);
       dashboard::shortcuts.takeDirty(screen);
       if (!settings.touch.valid()) dashboard::drawTouchHint(tft, colors);
@@ -297,8 +296,6 @@ void loadSettings() {
     settings = dashboard::decodeSettings(saved);
   }
   colors = dashboard::makePalette(settings);
-  cpu.accent = colors.cpu;
-  ram.accent = colors.ram;
 }
 
 void queueSave(uint32_t now) {
@@ -385,8 +382,6 @@ void applyAction(dashboard::Action action, uint32_t now) {
   if (dashboard::changeSetting(settings, action)) {
     if (action == Action::ResetSettings) screen = Screen::Home;
     colors = dashboard::makePalette(settings);
-    cpu.accent = colors.cpu;
-    ram.accent = colors.ram;
     queueSave(now);
     repaint(now, startup.active());
   }
@@ -495,12 +490,10 @@ void begin() {
   digitalWrite(display_power::kBacklightPin, HIGH);
   tft.init();
   tft.setRotation(kRotation);
-  cpu.centerX = tft.width() / 4;
-  ram.centerX = tft.width() - cpu.centerX;
 
   tile.setAttribute(PSRAM_ENABLE, 0);
   tile.setColorDepth(16);
-  spriteReady = tile.createSprite(gauge::kTileWidth, gauge::kTileHeight) != nullptr;
+  spriteReady = tile.createSprite(kGpuValue.width, kGpuValue.height) != nullptr;
 
   power.begin(millis());
   const bool playIntro = kStartupEnabled && settings.startup && esp_reset_reason() == ESP_RST_POWERON;
@@ -514,10 +507,9 @@ void updateUsage(const UsageSample& sample, uint32_t now) {
   power.received(now);
   if (!readings.hasSample) ageDirty = true;
   statusValuesDirty |= !readings.hasSample || readings.latest.cpu != sample.cpu ||
-                       readings.latest.ram != sample.ram;
+                       readings.latest.ram != sample.ram || readings.latest.gpu != sample.gpu;
   readings.accept(sample, now);
-  cpu.sampledUsage = sample.cpu;
-  ram.sampledUsage = sample.ram;
+  homeValuesDirty = true;
   if (!startup.active()) {
     followTelemetry(now);
   }
@@ -554,24 +546,19 @@ void tick(uint32_t now) {
     return;
   }
   const bool sweeping = startup.active();
-  const float sweepPosition = sweeping ? startup.advance(now) : 0;
-  const float cpuPosition = sweeping ? sweepPosition : cpu.motion.advance(now);
-  const float ramPosition = sweeping ? sweepPosition : ram.motion.advance(now);
-  bool cpuDrawn = false;
-  bool ramDrawn = false;
+  const float position = sweeping ? startup.advance(now) : gpuMotion.advance(now);
+  shownPosition = position;
+  bool homeDrawn = false;
   if (screen == dashboard::Screen::Home) {
-    cpuDrawn = updateMeter(cpu, cpuPosition);
-    ramDrawn = updateMeter(ram, ramPosition);
-  } else {
-    cpu.needlePosition = cpuPosition;
-    ram.needlePosition = ramPosition;
-    if (screen == dashboard::Screen::Status) updateStatusPage(now);
+    homeDrawn = drawRail(position);
+    homeDrawn |= updateHomeReadouts();
+  } else if (screen == dashboard::Screen::Status) {
+    updateStatusPage(now);
   }
 #ifdef DASHBOARD_DIAGNOSTICS
-  updateDiagnostics(now, startedUs, cpuDrawn || ramDrawn);
+  updateDiagnostics(now, startedUs, homeDrawn);
 #else
-  (void)cpuDrawn;
-  (void)ramDrawn;
+  (void)homeDrawn;
 #endif
   if (sweeping && !startup.active()) {
     followTelemetry(now);

@@ -1,4 +1,5 @@
 {
+  "home": ["discord_mic", "discord_deafen", "discord_vol_down", "discord_vol_up"],
   "pages": [
     [
       {"id":"discord_open","label":"Discord","icon":"app","color":"#5865F2","action":{"type":"app","path":"%LOCALAPPDATA%\\Discord\\Discord.exe"}},

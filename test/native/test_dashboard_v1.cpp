@@ -93,11 +93,13 @@ void testScreenFlow(bool failSave) {
   press({180, 299});
   assert(hasText("FIRMWARE 1.1.0"));
   drawCalls.clear();
-  Serial.queue("{\"cpu\":82,\"ram\":75}\n{\"cpu\":12,\"ram\":25}\n");
+  Serial.queue("{\"cpu\":82,\"ram\":75,\"gpu\":93}\n{\"cpu\":12,\"ram\":25,\"gpu\":48}\n");
   advance(100);
   assert(hasText("82%") && hasText("75%") && hasText("12%") && hasText("25%"));
+  assert(hasText("93%") && hasText("48%"));
   press({380, 204});
   assert(!hasText("82%") && hasText("12%"));
+  assert(!hasText("93%") && hasText("48%"));
   drawCalls.clear();
   Serial.queue("{\"cpu\":101,\"ram\":90}\n");
   advance(100);

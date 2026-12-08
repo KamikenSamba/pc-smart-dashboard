@@ -1,81 +1,12 @@
 # ESP32の受信データ検証と通信状態の確認
 
-## 円形メーターと診断の実機確認
+## GPUメーターと診断の実機確認
 
-| PlatformIO環境 | 表示 |
-| --- | --- |
-| `esp32dev` | CPU・RAMの2連円形メーター。既定のビルド。 |
-| `esp32dev_bars` | 既存のバーメーター。 |
-| `esp32dev_diagnostics` | 円形メーターとSTATUSの診断表示。 |
-| `esp32dev_no_intro` | 起動演出を無効にした円形メーター。 |
+書き込み、0〜100%の試験フレーム、テーマ、起動演出、通信復旧の手順は [HOMEのGPUメーター](../../docs/GPU-HOME.md#実機確認) にあります。`esp32dev_diagnostics` では、HOMEで値を変化させた直後にSTATUSを開くと診断値を確認できます。
 
-各構成でボード、ピン、LCDドライバ、SPI周波数、115200 bpsの改行区切りJSONを共用します。ポート一覧で対象機器を確認し、`COM3` は実機に合わせてください。ほかのシリアルアプリを閉じてから診断版を書き込みます。
-
-```powershell
-python -m serial.tools.list_ports -v
-pio run -e esp32dev_diagnostics -t upload --upload-port COM3
-```
-
-1. 起動時に青のCPU・緑のRAM、0〜100%の目盛りと80〜100%の赤い弧、デジタル値、下部の `WAITING FOR DATA` を確認します。受信がなければ約5秒で `NO SIGNAL` になります。
-2. 下の送信例で両端と中間値、加減速、100%から1桁への更新を観察します。デジタル値は正常受信後の次の描画枠で更新し、針は500 msかけて追従します。目盛りや数値の残像とちらつきも確認します。
-3. HOMEで約7秒の交互送信を観察し、直後にSTATUSを開いて診断値を記録します。不正データで数値を保持し、最後の正常受信から約5秒で `NO SIGNAL`、正常な再受信で `CONNECTED` に戻ることを確認します。
-4. 既存のバーメーターを確認する場合は `esp32dev_bars`、通常の円形表示に戻す場合は `esp32dev` を `-e` に指定します。
-
-```powershell
-@'
-import json
-import time
-import serial
-
-def send(port, cpu, ram, seconds):
-    print(f"CPU {cpu}% / RAM {ram}%")
-    port.write((json.dumps({"cpu": cpu, "ram": ram}) + "\n").encode("ascii"))
-    time.sleep(seconds)
-
-with serial.Serial("COM3", 115200, write_timeout=1) as port:
-    time.sleep(2)
-    for cpu, ram in [(0, 0), (20, 80), (80, 20), (100, 100), (5, 7)]:
-        send(port, cpu, ram, 1.5)
-    for step in range(24):
-        cpu = 20 if step % 2 else 95
-        send(port, cpu, 115 - cpu, 0.3)
-    send(port, 65, 35, 1)
-    print("Invalid frame, then pause: DATA ERROR -> NO SIGNAL")
-    port.write(b'{"cpu":101,"ram":20}\n')
-    time.sleep(6)
-    send(port, 46, 25, 3)
-'@ | python -u -
-```
-
-- `HEAP` と `MAX BLOCK` は、バイト単位でアクセスできる内部メモリの空き合計と最大連続確保可能サイズです。`PSRAM` はファームウェアが認識した容量です。単位はバイトで、`PSRAM 0` はこの構成で利用可能なPSRAMが認識されていないことを示します。
-- `DRAW` はメーターの直近と起動後最大の描画時間（µs）で、診断行自体と通信状態の描画は計測外です。`HOME FPS` はHOMEの直近の完了した計測窓で実際に更新したフレーム数を毎秒換算した値です。目標は約30fpsで、静止や同じ描画結果が続く場合は下がるのが正常です。交互送信中の値と33,333 µsのフレーム間隔を照合します。
-- `SPRITE` は129×108のRGB565 Sprite 1枚を共用する状態です。画素とライブラリの予備1画素で27,866 Bを確保します。確保に失敗すると `DIRECT` になり、針と数値を直接部分更新します。診断はLCDのSTATUSに表示し、USBシリアルへ書き出しません。
-
-### 起動演出の確認
-
-`esp32dev` または `esp32dev_diagnostics` を書き込み、送信側を起動せずにリセットします。`PC SMART DASHBOARD` が水色で表示され、CPU・RAMの針が0→100→0%と往復します。往復は約1.5秒です。正常受信がなければ針は0%で止まり、約5秒で `NO SIGNAL` になります。
-
-受信と引き継ぎは、次のコマンドでCOMポートを開いたまま、送信中に実機のRESETまたはENボタンで起動演出を再開して確認します。デジタル値は正常データから更新され、異常フレームでは直前の値を維持します。両針は0%へ戻った後、最後に受信した正常値の40%・65%へ約0.5秒で移ります。送信が止まると `NO SIGNAL`、次の正常受信で `CONNECTED` に戻ります。演出を無効にした構成では、最初の正常フレームから通常の補間で追従します。
-
-```powershell
-@'
-import time
-import serial
-
-with serial.Serial("COM3", 115200, write_timeout=1) as port:
-    time.sleep(2)
-    print("RESET the ESP32 now. Sending for 10 seconds.")
-    for step in range(40):
-        valid = step % 5 != 3
-        port.write(b'{"cpu":40,"ram":65}\n' if valid else b'{"cpu":101,"ram":30}\n')
-        time.sleep(0.25)
-    print("Paused: expect NO SIGNAL")
-    time.sleep(7)
-    port.write(b'{"cpu":22,"ram":47}\n')
-    print("Resumed: expect CONNECTED and 22% / 47%")
-    time.sleep(3)
-'@ | python -u -
-```
+- `HEAP` は空き内部ヒープの合計、`MAX BLOCK` はその最大連続ブロックです。`PSRAM` は認識された容量です。単位はバイトです。
+- `DRAW` はHOMEメーターの直近と起動後最大の描画時間（µs）です。診断行、通信表示、クイックボタンの描画は計測外です。`HOME FPS` は最後に完了した計測窓で実際に更新したフレーム数を毎秒換算した値です。約30fpsを上限とし、同じ値で静止している間は下がります。
+- `SPRITE` は1枚の152×48 RGB565の領域を数値描画に再利用する状態です。確保に失敗した場合は `DIRECT` となり、数値を直接描き直します。メーターは両方の経路で差分のみを描画します。
 
 ## 自動テスト
 
@@ -86,7 +17,7 @@ pio run -e esp32dev
 .\test\native\Run-Native.ps1 -Zig zig
 ```
 
-モデル、受信処理、タッチと校正、画面遷移、設定保存、起動演出、円形とバーの描画を検証します。Sprite を確保できない場合の直接描画と、無通信時および復旧時の表示も対象です。
+モデル、受信処理、タッチと校正、画面遷移、設定保存、起動演出、横長GPUメーターと従来のバーの描画を検証します。Sprite を確保できない場合の直接描画と、無通信時および復旧時の表示も対象です。
 
 ## バーメーターでの通信と表示の確認
 

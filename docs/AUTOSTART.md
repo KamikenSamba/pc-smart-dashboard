@@ -17,6 +17,37 @@
 
 登録を解除するには `.\pc\Uninstall-Autostart.ps1` を実行します。解除後もアプリ、設定JSON、ログを保持します。
 
+## 更新と切り戻し
+
+候補のリポジトリ直下から `.\pc\Install-Autostart.ps1 -PrepareOnly` を実行し、既存のJSONで準備が通ることを確認します。常設環境はバージョンごとに別のフォルダへ配置されます。更新前に次の手順でタスク定義を保存し、現在の監視を停止します。
+
+```powershell
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$taskName = "PC Smart Dashboard ($sid)"
+$root = Join-Path $env:LOCALAPPDATA 'PCSmartDashboard'
+$backup = Join-Path $root ("autostart-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".xml")
+Export-ScheduledTask -TaskName $taskName -TaskPath '\' |
+    Set-Content -LiteralPath $backup -Encoding Unicode
+Disable-ScheduledTask -TaskName $taskName -TaskPath '\' | Out-Null
+Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
+Write-Host $backup
+```
+
+手動の検証用監視も終了してCOMポートを空けます。更新は `.\pc\Install-Autostart.ps1` を実行してから `Start-ScheduledTask -TaskName $taskName -TaskPath '\'` で確認します。永続配置の `monitor.log` でポート接続を確認し、LCDでテレメトリーとHOMEの操作を試します。
+
+更新で接続や操作が復旧しない場合は、新タスクを無効にして停止した後、保存したXMLから旧タスク定義を復元します。個人用JSONと旧アプリの配置先は引き続き使えます。
+
+```powershell
+Disable-ScheduledTask -TaskName $taskName -TaskPath '\' | Out-Null
+Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
+$xml = Get-Content -LiteralPath $backup -Raw
+Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Xml $xml -Force | Out-Null
+Enable-ScheduledTask -TaskName $taskName -TaskPath '\' | Out-Null
+Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+```
+
+旧監視プログラムでもCPU・RAMとショートカットを使えます。新しいファームウェアではGPUなど旧監視から届かない項目が `N/A` になります。LCDも旧レイアウトに戻す必要があれば、従来運用で使っていたコミットの診断版を書き込みます。
+
 ## ESP32の電源設定
 
 | 項目 | 動作 |
