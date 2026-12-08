@@ -18,6 +18,8 @@ nvidia-smi --id=0 --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory
 
 LibreHardwareMonitorはポータブル版を `%LOCALAPPDATA%\PCSmartDashboard\lhm` に展開し、CPU温度の行が出ることを確認します。Optionsで **Log Sensors** を有効にし、ログ間隔を2秒、必要に応じてローテーションをDailyに設定します。CSVは実行ファイルと同じ場所に生成されます。別の場所に展開する場合は、監視の実行環境の `PCSD_LHM_LOG_DIR` にそのディレクトリを指定します。現行版で廃止されたWMIに依存せず、Remote Web Serverの有効化も不要です。 [LibreHardwareMonitor公式リリース](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) · [WMIについての変更](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/issues/2143)
 
+常設時はLibreHardwareMonitorをPC側の監視とは別のログオンタスクにし、現在のユーザーの対話セッションで起動します。今回のCPU計測は標準権限で動作しました。ログの対象をCPUに絞り、Dailyで日付ごとに分割します。2秒間隔で記録した実測の行サイズから、連続稼働時の見込みは約23 MiB/日、約158 MiB/7日です。センサーの列数で変わるため、実運用では日ごとのサイズを確認し、必要な期間を過ぎたCSVだけを整理します。
+
 ## テレメトリー
 
 従来どおり `cpu` と `ram` は必須です。`gpu`、`gpu_temp`、`cpu_temp`、`vram_used`、`vram_total` を同じJSON行に追加できます。温度は摂氏、VRAMは整数のMiBで送信し、LCDではGiBに変換します。VRAMは使用量と総量の両方が必要です。取得できない項目は省略し、CPU・RAMが正常であれば受信を継続します。従来のCPU・RAMだけの送信も使えます。
