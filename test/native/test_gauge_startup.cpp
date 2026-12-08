@@ -22,11 +22,10 @@ bool containsText(std::string_view text) {
   return findText(text) != drawCalls.end();
 }
 
-int needlesAt(float percent) {
-  const auto point = gauge::needleAt(percent).tip;
-  return std::count_if(drawCalls.begin(), drawCalls.end(), [point](const DrawCall& call) {
-    return call.kind == DrawKind::Triangle && call.x == point.x - gauge::kTileLeft &&
-           call.y == point.y - gauge::kTileTop;
+bool railAt(int x) {
+  return std::any_of(drawCalls.begin(), drawCalls.end(), [x](const DrawCall& call) {
+    return call.kind == DrawKind::Fill && call.y == 93 && call.height == 35 &&
+           call.x <= x && x < call.x + call.width;
   });
 }
 
@@ -40,9 +39,9 @@ void step(uint32_t now, std::string_view frame = {}) {
 void expectTitleHandoff(const DrawCall& startupTitle) {
   constexpr int kLinkLeft = 326;
   constexpr int kHeaderBottom = 35;
-  const auto title = findText("HOME");
-  assert(title != drawCalls.end() && title->color != startupTitle.color);
-  assert(title->x + title->width <= kLinkLeft);
+  assert(!containsText("HOME") && !containsText("PC SMART DASHBOARD"));
+  const auto label = findText("GPU LOAD");
+  assert(label != drawCalls.end() && label->x + label->width <= kLinkLeft);
   assert(std::none_of(drawCalls.begin(), drawCalls.end(), [](const DrawCall& call) {
     if (call.kind == DrawKind::Screen) return true;
     if (call.kind == DrawKind::Fill) return call.y < kHeaderBottom && call.x + call.width > kLinkLeft;
@@ -51,7 +50,7 @@ void expectTitleHandoff(const DrawCall& startupTitle) {
 
   // The old title is left-aligned and vertically centered by drawHeader().
   const int oldTop = startupTitle.y - startupTitle.height / 2;
-  assert(std::any_of(drawCalls.begin(), title, [&](const DrawCall& call) {
+  assert(std::any_of(drawCalls.begin(), drawCalls.end(), [&](const DrawCall& call) {
     return call.kind == DrawKind::Fill && call.color == TFT_BLACK &&
            call.x <= startupTitle.x && call.x + call.width >= startupTitle.x + startupTitle.width &&
            call.y <= oldTop && call.y + call.height >= oldTop + startupTitle.height;
@@ -59,32 +58,32 @@ void expectTitleHandoff(const DrawCall& startupTitle) {
 }
 
 void exerciseLiveSerial(const DrawCall& startupTitle) {
-  step(200, "{\"cpu\":12,\"ram\":34}\n");
+  step(200, "{\"cpu\":12,\"ram\":34,\"gpu\":42}\n");
   assert(containsText("CONNECTED") && containsText("12%") && containsText("34%"));
 
   step(375, "{\"cpu\":101,\"ram\":7}\n");
   assert(containsText("DATA ERROR") && !containsText("7%"));
-  assert(needlesAt(50) == 2 && !containsText("50%"));
+  assert(railAt(200) && !railAt(245) && !containsText("50%"));
 
-  step(750, "{\"cpu\":62,\"ram\":23}\n");
-  assert(needlesAt(100) == 2 && !containsText("100%"));
+  step(750, "{\"cpu\":62,\"ram\":23,\"gpu\":93}\n");
+  assert(railAt(450) && !containsText("100%"));
   assert(containsText("62%") && containsText("23%"));
 
   step(1125);
-  assert(needlesAt(50) == 2);
+  assert(railAt(450) && !railAt(225));
 
   // A frame received on the handoff tick must become the first live target.
-  step(1500, "{\"cpu\":26,\"ram\":58}\n");
-  assert(needlesAt(0) == 2 && !containsText("0%"));
-  assert(containsText("26%") && containsText("58%"));
+  step(1500, "{\"cpu\":26,\"ram\":58,\"gpu\":64}\n");
+  assert(railAt(20) && !containsText("0%"));
+  assert(containsText("26%") && containsText("58%") && containsText("64%"));
   expectTitleHandoff(startupTitle);
 
   step(1750, "{\"cpu\":80,\"ram\":\"50\"}\n");
   assert(containsText("DATA ERROR") && !containsText("80%"));
-  assert(needlesAt(13) == 1 && needlesAt(29) == 1);
+  assert(railAt(145) && !railAt(180));
 
   step(2000);
-  assert(needlesAt(26) == 1 && needlesAt(58) == 1);
+  assert(railAt(290) && !railAt(315));
   step(6499);
   assert(!containsText("NO SIGNAL"));
   step(6500);
@@ -95,9 +94,9 @@ void exerciseLiveSerial(const DrawCall& startupTitle) {
 
 void exerciseStartupWithoutSerial(const DrawCall& startupTitle) {
   step(750);
-  assert(needlesAt(100) == 2 && !containsText("100%"));
+  assert(railAt(450) && !containsText("100%"));
   step(1500);
-  assert(needlesAt(0) == 2);
+  assert(railAt(20));
   expectTitleHandoff(startupTitle);
   step(2000);
   assert(drawCalls.empty());

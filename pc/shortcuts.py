@@ -142,6 +142,11 @@ def read_shortcuts(path):
             raise ValueError(f"a page must contain at most {SLOTS} slots")
         result.append(tuple(None if item is None else read_button(item, seen) for item in page))
     home = data.get("home", [])
+    if "home" not in data:
+        default_ids = ("discord_mic", "discord_deafen", "discord_vol_down", "discord_vol_up")
+        defaults = [id_ if id_ in seen else None for id_ in default_ids]
+        if any(defaults):
+            home = defaults
     if not isinstance(home, list) or len(home) > HOME_SLOTS:
         raise ValueError(f"home must contain at most {HOME_SLOTS} shortcut IDs")
     if any(item is not None and (not isinstance(item, str) or item not in seen) for item in home):

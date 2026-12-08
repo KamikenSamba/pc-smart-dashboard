@@ -33,17 +33,26 @@ class FrameReader {
   const char* end_;
 };
 
-bool readUsage(JsonVariantConst field, float& usage) {
+std::optional<float> readNumber(JsonVariantConst field, float minimum, float maximum) {
   // is<double>() accepts integers and decimals. Missing keys and null fail it.
   if (!field.is<double>()) {
-    return false;
+    return std::nullopt;
   }
   const double value = field.as<double>();
-  if (!(value >= 0.0 && value <= 100.0)) {
-    return false;
+  if (!(value >= minimum && value <= maximum)) {
+    return std::nullopt;
   }
-  usage = static_cast<float>(value);
-  return true;
+  return static_cast<float>(value);
+}
+
+std::optional<VramUsage> readVram(JsonObjectConst object) {
+  const auto used = object["vram_used"];
+  const auto total = object["vram_total"];
+  if (!used.is<uint32_t>() || !total.is<uint32_t>()) return std::nullopt;
+  const auto usedMiB = used.as<uint32_t>();
+  const auto totalMiB = total.as<uint32_t>();
+  if (totalMiB == 0 || totalMiB > 1048576 || usedMiB > totalMiB) return std::nullopt;
+  return VramUsage{usedMiB, totalMiB};
 }
 
 bool isShortcutControl(JsonObjectConst object) {
@@ -79,9 +88,12 @@ bool TelemetryReceiver::consume(char byte, uint32_t now, ControlHandler control)
   if (!deserializeJson(doc, input) &&
       input.hasOnlyTrailingWhitespace()) {
     const auto object = doc.as<JsonObjectConst>();
-    UsageSample sample;
-    if (readUsage(object["cpu"], sample.cpu) && readUsage(object["ram"], sample.ram)) {
-      latest_ = sample;
+    const auto cpu = readNumber(object["cpu"], 0, 100);
+    const auto ram = readNumber(object["ram"], 0, 100);
+    if (cpu && ram) {
+      latest_ = {*cpu, *ram, readNumber(object["gpu"], 0, 100),
+                 readNumber(object["gpu_temp"], -50, 150), readVram(object),
+                 readNumber(object["cpu_temp"], -50, 150)};
       lastValidAt_ = now;
       status_ = LinkStatus::Connected;
       return true;

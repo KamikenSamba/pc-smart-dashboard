@@ -1,6 +1,6 @@
 # PC Smart Dashboard
 
-WindowsのCPU・RAM使用率をUSBシリアル経由でESP32へ送り、480×320のLCDに表示します。HOMEに2連円形メーターとクイック操作を配置し、STATUS、SHORTCUT、SETTINGSで状態と設定を確認できます。
+Windowsの使用率と温度をUSBシリアル経由でESP32へ送り、480×320のLCDに表示します。HOMEでは横長のGPUメーターとクイック操作を使えます。取得できるGPU・CPUセンサーはWindows環境に依存します。 [センサーの対応範囲と実機確認](docs/GPU-HOME.md)
 
 ## Windowsで監視を始める
 
@@ -32,8 +32,8 @@ USBケーブルの抜き差し前後で一覧を比較し、対象のポート�
 
 | 画面 | 操作と表示 |
 | --- | --- |
-| **HOME** | CPU・RAMの針と数値、通信状態、下部に4つのクイック操作を表示します。 |
-| **STATUS** | 現在値、起動後またはリセット後のピーク、最終正常受信からの時間、ファームウェアバージョンを表示します。`RESET PEAKS` で現在値を新しいピークの基準にします。 |
+| **HOME** | GPU使用率と横長メーター、GPU温度・VRAM・CPU使用率・CPU温度・RAM使用率、通信状態、下部のクイック操作を表示します。取得できない値は `N/A` になります。 |
+| **STATUS** | GPU・CPU・RAMの現在値とピーク、通信状態、最終正常受信からの時間、ファームウェアバージョンを表示します。`RESET PEAKS` で現在値を新しいピークの基準にします。診断版は描画時間やHOMEのFPSも表示します。 |
 | **SHORTCUT** | JSONで設定したWindows操作を1ページ12ボタンで表示します。矢印でページを移動し、ページ名と結果を画面下部で確認できます。 |
 | **SETTINGS** | `THEME` をタップしてSport、Racing、Classicを切り替えます。`LIGHT -/+` と `NIGHT MODE` は描画色の明るさを調整します。`STARTUP` は次回起動時に反映されます。`TOUCH CALIBRATION` で再校正し、`FACTORY RESET` の長押しで校正を含む設定を初期化します。 |
 
@@ -58,9 +58,9 @@ JSONの `home` でHOMEの割り当てを、`page_names` でカテゴリ名を設
 
 | PlatformIO環境 | 用途 |
 | --- | --- |
-| `esp32dev` | 円形メーターとタッチ画面。既定の環境。 |
-| `esp32dev_diagnostics` | 円形メーターとLCD診断。STATUSに空きヒープ、最大連続ブロック、PSRAM、描画時間、HOMEのFPSを表示。 |
-| `esp32dev_no_intro` | 起動演出を無効にした円形メーター。 |
+| `esp32dev` | 横長GPUメーターとタッチ画面。既定の環境。 |
+| `esp32dev_diagnostics` | 横長GPUメーターとLCD診断。STATUSに空きヒープ、最大連続ブロック、PSRAM、描画時間、HOMEのFPSを表示。 |
+| `esp32dev_no_intro` | 起動演出を無効にした横長GPUメーター。 |
 | `esp32dev_bars` | 従来のバーメーター。 |
 
 ```powershell

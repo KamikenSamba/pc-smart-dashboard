@@ -27,7 +27,7 @@ if (-not (Test-Path -LiteralPath $connection -PathType Leaf) -and
 }
 
 # A different source hash gets a separate installation even while the previous monitor runs.
-$files = @('monitor.py', 'shortcut_link.py', 'shortcuts.py', 'requirements.txt')
+$files = @('monitor.py', 'hardware_sensors.py', 'shortcut_link.py', 'shortcuts.py', 'requirements.txt')
 $hashes = foreach ($file in $files) {
     (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $file) -Algorithm SHA256).Hash
 }

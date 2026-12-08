@@ -228,6 +228,7 @@ void Readings::accept(const UsageSample& sample, uint32_t now) {
   latest = sample;
   peak.cpu = std::max(peak.cpu, sample.cpu);
   peak.ram = std::max(peak.ram, sample.ram);
+  if (sample.gpu && (!peak.gpu || *sample.gpu > *peak.gpu)) peak.gpu = sample.gpu;
   lastValidAt = now;
   hasSample = true;
 }

@@ -33,6 +33,8 @@ class MonitorTests(unittest.TestCase):
         stack = self.enterContext(ExitStack())
         self.output = stack.enter_context(redirect_stdout(io.StringIO()))
         self.open_port = stack.enter_context(patch.object(monitor, "open_serial"))
+        sensors = stack.enter_context(patch.object(monitor, "HardwareSensors"))
+        sensors.return_value.__enter__.return_value.snapshot.return_value = {}
         stack.enter_context(patch.object(monitor, "instance_guard", side_effect=nullcontext))
         self.enumerate_ports = stack.enter_context(
             patch.object(monitor.list_ports, "comports")
