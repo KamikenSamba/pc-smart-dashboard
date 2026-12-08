@@ -6,16 +6,17 @@
 | --- | --- |
 | GPU使用率・GPU温度・VRAM | NVIDIAドライバーの `nvidia-smi.exe` でGPU index 0を取得します。NVIDIA以外のGPU、複数GPUの選択、ドライバーが未公開の項目は対象外です。 |
 | CPU使用率・RAM使用率 | 従来の `psutil` を使います。 |
-| CPU温度 | LibreHardwareMonitorを起動し、WMIの `root\LibreHardwareMonitor` に公開されたCPU PackageまたはAMDのTctl/Tdieを読みます。監視プログラムは標準権限で動作します。 |
+| CPU温度 | LibreHardwareMonitorのローカルCSVからCPU PackageまたはAMDのTctl/Tdieを読みます。監視プログラムは標準権限で動作します。 |
 
-取得コマンドの終了待ちは別スレッドで行います。取得失敗時は該当項目を `N/A` と表示し、CPU・RAMの計測とショートカット通信は続きます。LibreHardwareMonitorの起動、権限、センサー表示はそのアプリ側で確認してください。 [NVIDIAの取得項目](https://nvidia.custhelp.com/app/answers/detail/a_id/3751/kw/possible%20resolutions) · [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+センサーの取得は別スレッドで行います。取得失敗時は該当項目を `N/A` と表示し、CPU・RAMの計測とショートカット通信は続きます。 [NVIDIAの取得項目](https://nvidia.custhelp.com/app/answers/detail/a_id/3751/kw/possible%20resolutions)
+
+GPUの取得結果は3秒、CPU温度は12秒で期限切れになります。Windowsがスリープまたは休止から復帰した際は、次の送信から復帰前の取得結果を除外し、新たな取得を待ちます。スリープをまたいで完了した計測も破棄します。 [Windowsの割り込み時刻](https://learn.microsoft.com/en-us/windows/win32/sysinfo/interrupt-time)
 
 ```powershell
 nvidia-smi --id=0 --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits
-Get-CimInstance -Namespace root\LibreHardwareMonitor -ClassName Sensor -Filter "SensorType='Temperature'" |
-    Where-Object { $_.Identifier -match '^/(intelcpu|amdcpu)/0/' } |
-    Select-Object Name, Value
 ```
+
+LibreHardwareMonitorはポータブル版を `%LOCALAPPDATA%\PCSmartDashboard\lhm` に展開し、CPU温度の行が出ることを確認します。Optionsで **Log Sensors** を有効にし、ログ間隔を2秒、必要に応じてローテーションをDailyに設定します。CSVは実行ファイルと同じ場所に生成されます。別の場所に展開する場合は、監視の実行環境の `PCSD_LHM_LOG_DIR` にそのディレクトリを指定します。現行版で廃止されたWMIに依存せず、Remote Web Serverの有効化も不要です。 [LibreHardwareMonitor公式リリース](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) · [WMIについての変更](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/issues/2143)
 
 ## テレメトリー
 
@@ -40,6 +41,8 @@ Get-CimInstance -Namespace root\LibreHardwareMonitor -ClassName Sensor -Filter "
 4. SPORT、RACING、CLASSICとナイトモードを切り替えます。STATUSでGPU・CPU・RAMのピーク、リセット、受信経過時間、ヒープ、描画時間、HOMEのFPSを確認します。
 5. HOMEから `Mic Mute`、`Deafen`、`Vol -`、`Vol +` を試します。監視を停止し、通信途絶で操作が無効になり、設定時間後にバックライトが消えることを確認します。監視再開後は自動点灯し、前の操作を繰り返さずに新しいタップを受け付けます。
 6. 確認が終わったら手動監視を終了し、元の運用に戻す場合は無効にしたタスクを再有効化します。常設の監視プログラムをこの候補に更新するときは [自動起動の手順](AUTOSTART.md) を使います。
+
+スリープ復帰の確認では、GPUやCPU温度が表示されている状態からWindowsをスリープにし、復帰後の最初のテレメトリーを確認します。まだ取得できていない項目は `N/A` になり、復帰後に取得できた項目から表示されます。PC側では [ログとコンソールの使い方](../pc/README.md) を参照してください。
 
 ### 実際のGPU負荷を変えずに表示を確認する
 
